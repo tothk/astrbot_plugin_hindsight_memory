@@ -62,7 +62,8 @@ class TestHindsightConfigFromMapping:
         assert config.token == ""
         assert config.batch_chars == 5000
         assert config.bank_id == DEFAULT_BANK_ID
-        assert config.recall_quantity == 5
+        assert config.recall_quantity == 10
+        assert config.recall_max_tokens == 1500
         assert config.daily_time == "00:05"
 
     def test_none_mapping_is_accepted(self):
@@ -80,6 +81,7 @@ class TestHindsightConfigFromMapping:
                 "sync_batch_chars": 2000,
                 "sync_daily_time": "03:30",
                 "recall_memory_quantity": 8,
+                "recall_max_tokens": 1200,
             }
         )
 
@@ -91,6 +93,7 @@ class TestHindsightConfigFromMapping:
         assert config.batch_chars == 2000
         assert config.daily_time == "03:30"
         assert config.recall_quantity == 8
+        assert config.recall_max_tokens == 1200
 
     def test_blank_strings_fall_back_to_defaults(self):
         config = HindsightConfig.from_mapping(
@@ -144,6 +147,21 @@ class TestHindsightConfigFromMapping:
         config = HindsightConfig.from_mapping({"recall_memory_quantity": raw})
 
         assert config.recall_quantity == expected
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [(0, 200), (-50, 200), (99999, 4000)],
+    )
+    def test_recall_max_tokens_is_clamped(self, raw, expected):
+        # 预算配成 0 等于关掉召回，配成天文数字等于没有预算：两头都夹住。
+        config = HindsightConfig.from_mapping({"recall_max_tokens": raw})
+
+        assert config.recall_max_tokens == expected
+
+    def test_non_numeric_recall_max_tokens_falls_back(self):
+        config = HindsightConfig.from_mapping({"recall_max_tokens": "abc"})
+
+        assert config.recall_max_tokens == 1500
 
     def test_float_string_port_is_coerced(self):
         # 面板里手改 JSON 写出 "8888.0" 这类值时，int() 也能吃下 "8888"。

@@ -462,4 +462,5 @@ class MemoryService:
             text,
             self._config.recall_quantity,
             self._log,
+            max_tokens=self._config.recall_max_tokens,
         )

@@ -127,6 +127,26 @@ class TestRecallOrCreateBank:
 
         assert client.keywords[0]["types"] == ["observation"]
 
+    async def test_passes_token_budget_to_server(self):
+        # token 预算必须真的发出去：不传的话服务端按默认 4096 装填，
+        # 本地再按条数砍，等于先花大预算再丢掉大半。
+        client = FakeClient()
+
+        await _recall_or_create_bank(client, "b1", "q", Log(), max_tokens=750)
+
+        assert client.keywords[0]["max_tokens"] == 750
+
+    async def test_default_token_budget_is_used_when_omitted(self):
+        from astrbot_plugin_hindsight_memory.core.recall import (
+            _DEFAULT_RECALL_TOKENS,
+        )
+
+        client = FakeClient()
+
+        await _recall_or_create_bank(client, "b1", "q", Log())
+
+        assert client.keywords[0]["max_tokens"] == _DEFAULT_RECALL_TOKENS
+
     async def test_background_create_failure_does_not_escape(self):
         # 后台任务没人 await，异常逃出去只会变成
         # 「Task exception was never retrieved」噪声。
@@ -198,3 +218,33 @@ class TestRecallMemories:
         client = FakeClient(responses=[{"results": None}])
 
         assert await recall_memories(client, "b1", "q", 5, Log()) == ""
+
+    async def test_token_budget_reaches_the_client(self):
+        client = FakeClient(responses=[{"results": [{"text": "她喜欢猫"}]}])
+
+        await recall_memories(client, "b1", "q", 10, Log(), max_tokens=900)
+
+        assert client.keywords[0]["max_tokens"] == 900
+
+    async def test_quantity_still_caps_result_count(self):
+        # 服务端给多少条是一回事，本地条数上限是另一道闸门。
+        results = [{"text": f"记忆{i}"} for i in range(10)]
+        client = FakeClient(responses=[{"results": results}])
+
+        text = await recall_memories(client, "b1", "q", 3, Log())
+
+        # 第一行是页眉，剩下三行才是记忆。
+        assert text.count("\n") == 3
+
+    async def test_log_counts_memories_not_dashes(self):
+        # 正文里出现「- 」不该被算成额外条目：日志要给的是真实条数。
+        client = FakeClient(
+            responses=[{"results": [{"text": "她说过 - 别熬夜"}, {"text": "她喜欢猫"}]}]
+        )
+        log = Log()
+
+        await recall_memories(client, "b1", "q", 10, log)
+
+        message = log.text_of("debug")[0]
+        assert "已召回记忆 2 条" in message
+        assert "预算 1500 token" in message

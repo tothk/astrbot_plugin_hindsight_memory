@@ -48,15 +48,26 @@
     "default": "00:05"
   },
   "recall_memory_quantity": {
-    "description": "召回记忆数量",
-    "hint": "每次对话前注入上下文的记忆事实条数，必须大于 0。默认 5。",
+    "description": "召回记忆数量上限",
+    "hint": "每次对话前最多注入几条记忆。与下面的 token 预算同时生效，先到者为准：预算用完就停，条数凑够也停。默认 10。",
     "type": "int",
     "slider": {
       "min": 1,
       "max": 30,
       "step": 1
     },
-    "default": 5
+    "default": 10
+  },
+  "recall_max_tokens": {
+    "description": "召回记忆 token 预算",
+    "hint": "注入上下文的记忆正文总预算，由服务端按它的分词器截断。与上面的条数上限同时生效，先到者为准。默认 1500。",
+    "type": "int",
+    "slider": {
+      "min": 200,
+      "max": 4000,
+      "step": 100
+    },
+    "default": 1500
   },
   "user_nickname": {
     "description": "记忆中「用户」的称呼",
