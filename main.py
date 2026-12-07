@@ -41,6 +41,31 @@ _RETAIN_NOT_PRIVATE = (
     "本插件只在一对一私聊中记录记忆，群聊里的发言不会被写入任何人的记忆库。"
 )
 
+# 本插件注册的两个工具名。既是给 on_llm_request 判断「本轮有没有挂记忆工具」
+# 用的，也是下面那条提示词里点名的主语——两处必须一起改。
+_MEMORY_TOOL_NAMES = ("proactive_recall", "proactive_retain")
+
+# AstrBot 4.30.0 起，full 工具 schema 模式不再注入任何工具调用提示
+# （#11152「移除默认的工具调用提示词」，见 astr_agent_runtime/main_agent/
+# builder.py:186-192，只有 skills_like 模式还注入）。默认配置恰好就是 full，
+# 于是「调完工具必须说话」这条约束整个消失了：本插件的记忆注入挂在
+# extra_user_content_parts 上，不参与工具循环，模型调完 proactive_recall
+# 若一声不吭，这一轮就是空回复。
+#
+# 这里补回本插件自己需要的那一条，而不是复刻宿主整段提示：
+# 1. 只约束自己的两个工具，不替别的插件立规矩；
+# 2. 保留宿主的 <tool_use_instructions> 包裹，模型更容易按系统级约束处理；
+# 3. 4.29 的 full 模式本来就会注入 TOOL_CALL_PROMPT，两段并存只是措辞重复，
+#    不冲突，也不依赖任何 4.30 才有的 API。
+_TOOL_USE_HINT = (
+    "<tool_use_instructions>\n"
+    "When you call proactive_recall or proactive_retain: "
+    "briefly state the purpose before the call; "
+    "after the call, always reply to the user in your own voice "
+    "and never return an empty response or paste raw memory text.\n"
+    "</tool_use_instructions>"
+)
+
 
 # 插件元数据由 metadata.yaml 提供。AstrBot 3.5.19+ 会自动识别继承 Star 的插件类，
 # 已废弃的 @register 装饰器不再使用，避免宿主未来移除它时插件无法加载。
@@ -142,6 +167,21 @@ class HindsightMemory(Star):
             event: 当前消息事件。
             req: 即将发给模型的请求，``extra_user_content_parts`` 可在此追加。
         """
+        # 先补工具调用提示，再谈要不要召回记忆。这两件事彼此独立：
+        # 没有可检索文本、没召回到东西、甚至在群聊里，只要记忆工具还挂在
+        # 请求上，模型就可能调用它，也就同样需要「调完要说话」这条约束。
+        #
+        # 写进 system_prompt 而不是用户消息，和下面召回内容的取舍正好相反：
+        # 召回内容每轮都不同，挂在第 0 条消息上会作废整段前缀缓存；这条提示
+        # 是常量，追加在第 0 条消息末尾，前缀依然稳定。
+        # 幂等判断不可省：hook 被重复注册时（热重载）会连跑两遍，
+        # 裸 append 会让提示在系统提示里叠出好几层。
+        if req.func_tool is not None and any(
+            tool.name in _MEMORY_TOOL_NAMES for tool in req.func_tool.tools
+        ):
+            current = req.system_prompt or ""
+            if _TOOL_USE_HINT not in current:
+                req.system_prompt = f"{current}\n{_TOOL_USE_HINT}\n"
         # 群聊一律不注入：本插件只服务一对一陪伴场景，且群聊里混入他人记忆
         # 是隐私事故。
         if event.get_message_type() != MessageType.FRIEND_MESSAGE:
@@ -194,6 +234,9 @@ class HindsightMemory(Star):
         （例如「我们之前说的那件事」），而当前上下文里没有相关记忆时，
         才用这个工具补充检索一次。
 
+        调用前先用一句话说明你要翻找什么；拿到结果后必须用文字向用户
+        复述要点，不要把工具返回的记忆原文整段贴出去，也不要这一轮不说话。
+
         Args:
             query(string): 想要召回的记忆描述，用自然语言写清楚要找什么
         """
@@ -226,6 +269,9 @@ class HindsightMemory(Star):
         这个工具记的是**你的第一人称内容**——你的承诺、结论、决定，不是用户
         刚说的话（那些会自动记录）。只有当你判断某段内容值得立刻记住、或发现
         它没被自动记录下来时，才调用这个工具补写。
+
+        调用前先用一句话说明你要记住什么；写入完成后必须用你自己的口吻向用户
+        确认一句（而不是复述工具的返回值），也不要这一轮不说话。
 
         Args:
             query(list[str]): 你要记住的内容，每条字符串是一行，行内用你自己的口吻

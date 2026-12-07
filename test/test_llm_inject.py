@@ -9,9 +9,11 @@
 import pytest
 
 from astrbot.core.agent.message import TextPart
+from astrbot.core.agent.tool import FunctionTool, ToolSet
 from astrbot.core.platform import MessageType
 from astrbot.core.provider.entities import ProviderRequest
 
+from astrbot_plugin_hindsight_memory import main as plugin_main
 from astrbot_plugin_hindsight_memory.core.recall import _HEADER, prune_previous_memories
 from astrbot_plugin_hindsight_memory.main import HindsightMemory
 
@@ -97,6 +99,81 @@ class TestInjectsIntoUserMessage:
         await call_hook(FakeMemory(), FakeEvent(), req)
 
         assert req.system_prompt is None
+
+
+class TestToolUseHint:
+    """4.30.0 起 full schema 模式不再注入工具调用提示（#11152）。
+
+    本插件的记忆注入挂在 ``extra_user_content_parts`` 上，不参与工具循环，
+    所以模型调完 ``proactive_recall`` 若一声不吭，这一轮就是空回复。这里守住
+    我们自己补的那一段。
+    """
+
+    def _request_with_tools(self, *names: str, system_prompt: str | None = None):
+        req = build_request(system_prompt=system_prompt)
+        req.func_tool = ToolSet(
+            tools=[FunctionTool(name=n, description="", parameters={}) for n in names]
+        )
+        return req
+
+    async def test_hint_is_added_when_memory_tool_is_attached(self) -> None:
+        req = self._request_with_tools("proactive_recall")
+
+        await call_hook(FakeMemory(), FakeEvent(), req)
+
+        assert plugin_main._TOOL_USE_HINT in req.system_prompt
+
+    async def test_hint_mentions_both_tool_names(self) -> None:
+        req = self._request_with_tools("proactive_retain")
+
+        await call_hook(FakeMemory(), FakeEvent(), req)
+
+        assert "proactive_recall" in plugin_main._TOOL_USE_HINT
+        assert "proactive_retain" in plugin_main._TOOL_USE_HINT
+
+    async def test_hint_is_skipped_without_our_tools(self) -> None:
+        # 没挂本插件的工具就一个字都不加：不替别的插件立规矩。
+        req = self._request_with_tools("other_plugin_tool")
+
+        await call_hook(FakeMemory(), FakeEvent(), req)
+
+        assert plugin_main._TOOL_USE_HINT not in (req.system_prompt or "")
+
+    async def test_hint_is_skipped_when_no_tools_at_all(self) -> None:
+        req = build_request()
+
+        await call_hook(FakeMemory(), FakeEvent(), req)
+
+        assert plugin_main._TOOL_USE_HINT not in (req.system_prompt or "")
+
+    async def test_hint_is_idempotent(self) -> None:
+        # 热重载重复注册 handler 时会跑两遍，裸 append 会叠出好几层。
+        req = self._request_with_tools("proactive_recall")
+
+        await call_hook(FakeMemory(), FakeEvent(), req)
+        await call_hook(FakeMemory(), FakeEvent(), req)
+
+        assert req.system_prompt.count(plugin_main._TOOL_USE_HINT) == 1
+
+    async def test_hint_appends_after_existing_persona(self) -> None:
+        persona = "你是小雪，一个温柔的女孩子。"
+        req = self._request_with_tools("proactive_recall", system_prompt=persona)
+
+        await call_hook(FakeMemory(), FakeEvent(), req)
+
+        # 人设必须还在原位：前缀缓存靠的就是这段稳定开头。
+        assert req.system_prompt.startswith(persona)
+        assert plugin_main._TOOL_USE_HINT in req.system_prompt
+
+    async def test_hint_works_even_in_group_chat(self) -> None:
+        # 群聊不召回记忆，但工具仍挂在请求上、模型仍可能调用它——
+        # 「调完要说话」这条约束与召回无关，不能被群聊闸门挡掉。
+        req = self._request_with_tools("proactive_recall")
+
+        await call_hook(FakeMemory(), FakeEvent(MessageType.GROUP_MESSAGE), req)
+
+        assert plugin_main._TOOL_USE_HINT in req.system_prompt
+        assert req.extra_user_content_parts == []
 
 
 class TestNoDuplicateInjection:
