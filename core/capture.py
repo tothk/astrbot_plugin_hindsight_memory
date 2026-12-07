@@ -9,9 +9,9 @@ from datetime import datetime
 from typing import Awaitable, Callable, Sequence
 
 from astrbot.api.event import AstrMessageEvent
+from astrbot.api.platform import MessageType
+from astrbot.api.provider import LLMResponse
 from astrbot.api.star import Context
-from astrbot.core.platform import MessageType
-from astrbot.core.provider.entities import LLMResponse
 from astrbot.core.star.filter.command import CommandFilter
 from astrbot.core.star.filter.command_group import CommandGroupFilter
 from astrbot.core.star.filter.regex import RegexFilter

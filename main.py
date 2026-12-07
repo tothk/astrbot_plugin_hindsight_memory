@@ -1,14 +1,22 @@
 from datetime import datetime
 from pathlib import Path
 
-from astrbot.api.event import filter, AstrMessageEvent
-from astrbot.api.star import Context, Star
-from astrbot.api.event import MessageChain
+from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import Plain
-from astrbot.core.agent.message import TextPart
-from astrbot.core.provider.entities import LLMResponse, ProviderRequest
-from astrbot.core.platform import MessageType
-from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+from astrbot.api.platform import MessageType
+from astrbot.api.provider import LLMResponse, ProviderRequest
+from astrbot.api.star import Context, Star
+
+try:
+    # AstrBot >= 4.30 exposes both of these in the plugin-facing namespaces.
+    from astrbot.api.agents import TextPart
+    from astrbot.api.util import get_astrbot_plugin_data_path
+except ImportError:
+    # AstrBot < 4.30: `astrbot.api.agents` does not exist yet, and the path
+    # helper only lives under `core.utils`. Same objects, private location.
+    from astrbot.core.agent.message import TextPart
+    from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
+
 from .config.plugin_paths import PluginPaths
 from .db.models.sql_model_manager import SqlModelManager
 from .core.capture import MessageCapture, bot_display_name
@@ -52,7 +60,7 @@ class HindsightMemory(Star):
         self._config: dict = config or {}
         # 解析成强类型对象：键名只在这一处出现，避免散落各处改漏。
         self._hindsight = HindsightConfig.from_mapping(self._config)
-        self.PLUGIN_DATA_PATH = Path(get_astrbot_data_path()) / "plugin_data" / self.name
+        self.PLUGIN_DATA_PATH = Path(get_astrbot_plugin_data_path()) / self.name
         self._plugin_paths = PluginPaths(self.PLUGIN_DATA_PATH)
         # self.logger 是 AstrBot 为本插件单独准备的 logger（面板里可单独调级别），
         # 比模块级的 astrbot 全局 logger 更适合记录运行期信息。
