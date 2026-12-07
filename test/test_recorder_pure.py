@@ -125,94 +125,39 @@ class TestShouldRecordUserText:
 class TestShouldRecordReply:
     def test_normal_reply_is_recorded(self):
         assert (
-            should_record_reply(
-                role="assistant",
-                text="我在呢",
-                is_private=True,
-                stopped=False,
-                stop_requested=False,
-            )
+            should_record_reply(role="assistant", text="我在呢", is_private=True)
             is True
         )
 
     def test_error_reply_is_skipped(self):
         # agent 出异常时 AstrBot 会构造 role="err" 的响应。
         assert (
-            should_record_reply(
-                role="err",
-                text="模型调用失败",
-                is_private=True,
-                stopped=False,
-                stop_requested=False,
-            )
+            should_record_reply(role="err", text="模型调用失败", is_private=True)
             is False
         )
 
     def test_empty_reply_is_skipped(self):
-        assert (
-            should_record_reply(
-                role="assistant",
-                text="",
-                is_private=True,
-                stopped=False,
-                stop_requested=False,
-            )
-            is False
-        )
+        assert should_record_reply(role="assistant", text="", is_private=True) is False
 
     def test_group_message_is_skipped(self):
         # 本插件只服务一对一陪伴场景，群聊不记录。
         assert (
-            should_record_reply(
-                role="assistant",
-                text="大家好",
-                is_private=False,
-                stopped=False,
-                stop_requested=False,
-            )
+            should_record_reply(role="assistant", text="大家好", is_private=False)
             is False
         )
 
-    def test_stopped_event_is_skipped(self):
-        assert (
-            should_record_reply(
-                role="assistant",
-                text="Output stopped.",
-                is_private=True,
-                stopped=True,
-                stop_requested=False,
-            )
-            is False
-        )
+    def test_interruption_placeholder_is_skipped(self):
+        """打断占位文本只能靠正文本身挡住。
 
-    def test_stop_requested_is_skipped(self):
-        assert (
-            should_record_reply(
-                role="assistant",
-                text="Output stopped.",
-                is_private=True,
-                stopped=False,
-                stop_requested=True,
-            )
-            is False
-        )
-
-    def test_interruption_placeholder_is_skipped_even_without_stop_signal(self):
-        """打断占位文本必须靠正文本身挡住。
-
-        用户点停止时 AstrBot 会造一条 role="assistant"、正文为
-        "Output stopped." 的伪回复，并且照样触发 on_llm_response 钩子。
-        钩子运行时 astrbot/core/astr_agent_run_util.py 的 aborted 分支
-        已经把 stopped 清掉、把 agent_stop_requested 复位成 False，
-        两个符号信号都可能是假 —— 这时只能靠正文判定。
+        4.29 及更早：宿主造一条 role="assistant"、正文为 "Output stopped."
+        的伪回复，并且照样触发 on_llm_response；钩子运行时
+        astr_agent_run_util.py 的 aborted 分支已经把 stopped 清掉、把
+        agent_stop_requested 复位成 False，符号信号全是假 —— 只有正文可信。
+        4.30 起合成中断回复不再触发钩子，判据自然失效但无害。
         """
         assert (
             should_record_reply(
-                role="assistant",
-                text="Output stopped.",
-                is_private=True,
-                stopped=False,
-                stop_requested=False,
+                role="assistant", text="Output stopped.", is_private=True
             )
             is False
         )
@@ -221,11 +166,7 @@ class TestShouldRecordReply:
         # 用 strip() 比较，避免占位符前后多出空格/换行时漏判。
         assert (
             should_record_reply(
-                role="assistant",
-                text="  Output stopped.\n",
-                is_private=True,
-                stopped=False,
-                stop_requested=False,
+                role="assistant", text="  Output stopped.\n", is_private=True
             )
             is False
         )
@@ -237,8 +178,6 @@ class TestShouldRecordReply:
                 role="assistant",
                 text="你说 Output stopped. 是什么意思？",
                 is_private=True,
-                stopped=False,
-                stop_requested=False,
             )
             is True
         )

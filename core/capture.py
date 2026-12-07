@@ -231,13 +231,9 @@ class MessageCapture:
             role=resp.role,
             text=text,
             is_private=event.get_message_type() == MessageType.FRIEND_MESSAGE,
-            stopped=event.is_stopped(),
-            stop_requested=bool(event.get_extra("agent_stop_requested")),
         ):
             self._log.debug(
-                f"跳过回复记录 role={resp.role} "
-                f"stopped={event.is_stopped()} "
-                f"len={len(text)}"
+                f"跳过回复记录 role={resp.role} len={len(text)}"
             )
             return
         bot_id = resolve_bot_id(
