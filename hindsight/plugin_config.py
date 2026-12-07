@@ -18,12 +18,15 @@ DEFAULT_BANK_ID = "01a1c652-f619-77c9-87ab-ad9d71a5c910"
 _DEFAULT_HOST = "localhost"
 _DEFAULT_PORT = 8888
 _DEFAULT_BATCH_CHARS = 5000
-_DEFAULT_RECALL_QUANTITY = 5
+_DEFAULT_RECALL_QUANTITY = 10
+_DEFAULT_RECALL_TOKENS = 1500
 _DEFAULT_DAILY_TIME = "00:05"
 
 # 上限只做保护：面板里滑块已经限死范围，但仍可能被手工改 JSON 绕过。
 _MAX_BATCH_CHARS = 50000
 _MAX_RECALL_QUANTITY = 30
+_MIN_RECALL_TOKENS = 200
+_MAX_RECALL_TOKENS = 4000
 
 
 def _as_int(value, default: int, *, minimum: int, maximum: int) -> int:
@@ -73,7 +76,8 @@ class HindsightConfig:
         token: 鉴权 Token，空串表示服务端未开启鉴权。
         batch_chars: 单批提交的字符上限。
         bank_id: 记忆库标识。
-        recall_quantity: 每次对话注入上下文的记忆条数。
+        recall_quantity: 每次对话注入上下文的记忆条数**上限**。
+        recall_max_tokens: 注入的记忆正文总 token 预算，由服务端截断。
         daily_time: 每日补投时刻，``HH:MM`` 形式。
         user_nickname: 写入记忆时代表用户的固定称呼，空串表示沿用记录值。
         llm_nickname: 写入记忆时代表 AI 的固定称呼，空串表示沿用人格名。
@@ -85,6 +89,7 @@ class HindsightConfig:
     batch_chars: int = _DEFAULT_BATCH_CHARS
     bank_id: str = DEFAULT_BANK_ID
     recall_quantity: int = _DEFAULT_RECALL_QUANTITY
+    recall_max_tokens: int = _DEFAULT_RECALL_TOKENS
     daily_time: str = _DEFAULT_DAILY_TIME
     user_nickname: str = ""
     llm_nickname: str = ""
@@ -121,6 +126,12 @@ class HindsightConfig:
                 _DEFAULT_RECALL_QUANTITY,
                 minimum=1,
                 maximum=_MAX_RECALL_QUANTITY,
+            ),
+            recall_max_tokens=_as_int(
+                data.get("recall_max_tokens"),
+                _DEFAULT_RECALL_TOKENS,
+                minimum=_MIN_RECALL_TOKENS,
+                maximum=_MAX_RECALL_TOKENS,
             ),
             daily_time=str(data.get("sync_daily_time") or _DEFAULT_DAILY_TIME).strip()
             or _DEFAULT_DAILY_TIME,

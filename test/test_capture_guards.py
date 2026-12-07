@@ -5,6 +5,9 @@ activated_handlers。这里用假事件对象把这条判定单独钉住，不�
 启动 AstrBot。
 """
 
+from types import SimpleNamespace
+
+from astrbot.core.platform import MessageType
 from astrbot.core.star.filter.command import CommandFilter
 from astrbot.core.star.filter.command_group import CommandGroupFilter
 from astrbot.core.star.filter.event_message_type import (
@@ -13,6 +16,7 @@ from astrbot.core.star.filter.event_message_type import (
 )
 from astrbot.core.star.filter.regex import RegexFilter
 
+from astrbot_plugin_hindsight_memory.core import capture
 from astrbot_plugin_hindsight_memory.core.capture import is_command_event
 
 
@@ -75,3 +79,67 @@ class TestIsCommandEvent:
 
         assert should_record_user_text("reset") is True
         assert should_record_user_text("reset", is_command=True) is False
+
+
+class StoppableReplyEvent:
+    """一条带残留停止信号的私聊事件，用来钉住 reply 侧的记录门槛。"""
+
+    def __init__(self, *, stopped: bool = True) -> None:
+        self.unified_msg_origin = "qq_official:FriendMessage:u1"
+        self.message_obj = SimpleNamespace(self_id="bot-1")
+        self._stopped = stopped
+
+    def get_message_type(self):
+        return MessageType.FRIEND_MESSAGE
+
+    def get_platform_id(self) -> str:
+        return "qq_official"
+
+    def is_stopped(self) -> bool:
+        return self._stopped
+
+    def get_extra(self, key: str):
+        if key == "agent_stop_requested":
+            return True
+        return None
+
+
+class RecordingRecorder:
+    """只记录收到哪些行，落库逻辑交给别处的测试。"""
+
+    def __init__(self) -> None:
+        self.saved = []
+
+    async def save(self, raw, notify) -> bool:
+        self.saved.append(raw)
+        return True
+
+
+class TestCaptureReplyStopSignal:
+    """4.30 起钩子看到的停止信号不代表这条回复被打断。
+
+    宿主在 _complete_with_assistant_response 里先写入上下文、再调
+    on_llm_response；真被打断时走 _finalize_aborted_step，压根不调钩子。
+    所以钩子里的 stopped / agent_stop_requested 只可能来自别的插件调用了
+    stop_event()，此时回复是真实完整的，丢掉会让本地历史与宿主上下文分叉。
+    """
+
+    async def test_residual_stop_signal_does_not_drop_real_reply(self, monkeypatch):
+        async def fake_persona(context, event) -> str:
+            return ""
+
+        monkeypatch.setattr(capture, "persona_for_reply", fake_persona)
+        recorder = RecordingRecorder()
+        capture_messages = capture.MessageCapture(
+            context=object(),
+            recorder=recorder,
+            notify_failed=None,
+            log=SimpleNamespace(debug=lambda *a, **k: None),
+        )
+        resp = SimpleNamespace(
+            role="assistant", result_chain=None, completion_text="那早点休息吧"
+        )
+
+        await capture_messages.capture_reply(StoppableReplyEvent(), resp)
+
+        assert [row.raw_message for row in recorder.saved] == ["那早点休息吧"]

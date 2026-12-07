@@ -458,23 +458,25 @@ await client.retain(bank_id, items, is_async=True, operation_id=operation_id)
 | `POST .../memories`（retain） | **200**，并顺带把 bank 建出来 |
 | `POST .../memories/recall` | **404** `Bank 'xxx' not found` |
 
-后果：一个刚装好的插件，第一次对话必然走在 retain 之前，于是召回永远 404，表现为「有记录、但 AI 一直记不住你」。日志里是一行 `记忆召回失败：记忆库不存在（HTTP 404）：…`——注意这条 warning 只在建库**也**失败时才出现（`_recall_or_create_bank` 捕获 404 后会先自动建库再重试），所以正常路径下你不会看到它。
+后果：一个刚装好的插件，第一次对话必然走在 retain 之前，于是召回永远 404，表现为「有记录、但 AI 一直记不住你」。日志里是一行 `记忆召回失败：记忆库不存在（HTTP 404）：…`——注意这条只在建库**也**失败时才出现（下面说的后台建库会先尝试创建），所以正常路径下你不会看到它。
 
-正确做法是在召回侧兜底：
+正确做法是在召回侧兜底，但**不要**在本轮重试：那条路径要走 `recall(404) → GET 查存在性 → PUT 建库 → recall 重试` 四次往返，全挤在 3 秒的召回预算里，首次安装那一轮必然超时，而外层 `wait_for` 先到、超时只在 debug 里留一句，表现出来就是「有记录但 AI 记不住」。库里本来也没东西，这一轮注定召不到记忆，把建库丢到后台更划算：
 
 ```python
 try:
-    return await client.recall(bank_id, query)
-except HindsightBankNotFoundError:          # 404 单独成一个异常类型
-    await client.ensure_bank(bank_id)        # PUT /v1/default/banks/{bank_id}，body 传 {}
-    return await client.recall(bank_id, query)   # 只重试一次
+    return await client.recall(bank_id, query, ...)
+except HindsightBankNotFoundError:              # 404 单独成一个异常类型
+    asyncio.get_running_loop().create_task(     # 建库后台做，本轮按「没有记忆」处理
+        _ensure_bank_in_background(client, bank_id, log)
+    )
+    return {"results": []}
 ```
 
 三个容易写错的点：
 
 1. **建库用 `PUT /v1/default/banks/{bank_id}`，body 传 `{}`**。传字段会覆盖用户在该库上做过的配置（`retain_mission`、`retain_chunk_size` 等）。空 body 表示「缺什么补默认值」，且该接口本身就幂等（重复 PUT 返回 200）。
 2. **不能靠「列出所有 bank 再找」来判断存在性并不可靠** —— `GET /v1/default/banks` 没有按 id 取单条的路由（`/v1/default/banks/{bank_id}` 只开放 DELETE/PATCH/PUT），只能用 `?q=` 过滤。而 `q` 是**子串**匹配：查 `dev` 时 `dev-test` 也会命中，必须对返回的 `bank_id` 再做一次精确比较。
-3. **只重试一次**。建完库还 404，说明问题不在「库缺失」（可能是 PUT 被权限拒绝、bank_id 非法），再重试就是死循环。
+3. **后台建库要自己吞异常**。没人 await 这个协程，异常逃出去只会变成 `Task exception was never retrieved` 噪声；失败就记一行 warning，下一轮召回会再试。
 
 ### 8.6 本项目的字段映射
 
@@ -535,6 +537,24 @@ POST /v1/default/banks/{bank}/prompts/preview
 
 - `HINDSIGHT_API_TEXT_SEARCH_EXTENSION_NATIVE_LANGUAGE=english` 只影响 BM25 分词用的词典，**不影响事实本身的书写语言**，改它没有用。
 - 这是服务端配置，不是插件配置。已经写进库里的英文事实不会因为改了 mission 就变中文，只对之后新提交的内容生效。要清掉旧事实，得删文档或重建 bank。
+
+### 8.8 召回的截断：token 预算在前，条数上限在后
+
+召回有**两道独立的闸门**，先到者为准：
+
+| 闸门 | 在哪执行 | 参数 |
+|---|---|---|
+| token 预算 | 服务端，按它自己的分词器精确装填 | `recall_max_tokens` → `max_tokens` |
+| 条数上限 | 插件本地，按 `results` 的既有顺序数 | `recall_memory_quantity` |
+
+为什么两道都要：只留条数的话，10 条长 observation 能把上下文塞爆；只留 token 的话，一个偏大的预算里可能挤进十几条短句，模型反而抓不住重点。
+
+两个实现细节：
+
+1. **服务端返回的 `results` 已经是按 `final` 降序排好的**（它装填 token 预算时就是这个次序，见 5.3 第 4 步），本地不需要也不应该再排一次 —— 拿不到 `final` 的独立重算只会引入一套与它不同的分数定义。
+2. **token 截断不在本地做**。本地没有 `Qwen/Qwen3-Embedding-0.6B` 那一套分词器，硬用字符数估算必然算错；交给服务端既准又免费。
+
+一个必须知道的兜底规则（`docs` 5.1 那张表里也写了）：某条记忆长到放不进剩余预算时，服务端会**跳过它、换更短的补位**；若一条都装不下，仍会完整返回排名第一的那条。所以 `max_tokens` 不是绝对硬顶 —— 极端情况下单条就能超预算。这意味着「预算配得太紧」的表现不是报错，而是**最相关但偏长的那条悄悄消失**；遇到这种情况先调大 token 预算，别去动条数。
 
 ---
 

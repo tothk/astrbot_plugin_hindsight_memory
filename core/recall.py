@@ -46,10 +46,21 @@ _ENSURE_BANK_TIMEOUT = 5.0
 
 # 召回深度。服务端默认是 mid（候选池 300 条、图遍历也更深），实测在
 # 一对一的陪伴场景里会稳定跑满 3 秒超时，这一轮的记忆就白丢了。
-# low 对应候选池 100 条——我们每轮最终只取 5 条（recall_memory_quantity），
+# low 对应候选池 100 条——我们每轮最终只取 recall_memory_quantity 条（默认 10），
 # 100 条候选足够排在前面的几条浮出来，而搜索耗时降一大截。
 # 参考 docs/hindsight-api.md 5.4 的推荐组合：聊天机器人回复用 low。
 _RECALL_BUDGET = "low"
+
+# 注入的记忆正文总 token 预算，由服务端按它的分词器精确截断。
+#
+# 必须与 hindsight/plugin_config.py 的 _DEFAULT_RECALL_TOKENS 保持一致：本模块
+# 不 import 宿主也不 import 配置层（为了能脱离 astrbot 单测），所以各留一份默认
+# 值。真正的取值以配置为准，这里只是没传 max_tokens 时的兜底。
+#
+# 为什么不本地按 token 截断：tokenize 要带一个和模型同款的分词器，为一个兜底
+# 逻辑引入这种依赖不划算；交给服务端反而更准（它知道自己的模型与装填规则）。
+_DEFAULT_RECALL_TOKENS = 1500
+
 
 # 注入到用户消息里的标题。用纯文本而不是 JSON，是为了让模型读起来像背景信息
 # 而不是结构化数据——后者容易被它当成待处理的任务。
@@ -104,8 +115,12 @@ def prune_previous_memories(parts: list) -> int:
 def format_memories(results: list[dict], limit: int) -> str:
     """把召回结果整理成注入文本。
 
-    服务端已经按 ``types`` 只返回 observation，且结果按相关性排好序，
-    所以这里按原顺序取前 ``limit`` 条即可，不做重排。
+    服务端已经按 ``final`` 降序排好序（它装填 token 预算时就是这个次序），
+    所以这里按原顺序取前 ``limit`` 条即可，不做重排——重新算一遍分数只会
+    引入与它不同的一套定义。
+
+    token 预算不在这里管：那件事在请求里交给服务端做（``max_tokens``），
+    本地没有分词器，硬算只会算错。这里只负责条数上限。
 
     Args:
         results: ``recall`` 返回的 ``results`` 列表。
@@ -160,7 +175,12 @@ async def _ensure_bank_in_background(
 
 
 async def _recall_or_create_bank(
-        client: HindsightClient, bank_id: str, query: str, log
+        client: HindsightClient,
+        bank_id: str,
+        query: str,
+        log,
+        *,
+        max_tokens: int = _DEFAULT_RECALL_TOKENS,
 ) -> dict:
     """召回记忆；库不存在时把建库丢到后台，本轮按「没有记忆」处理。
 
@@ -178,6 +198,7 @@ async def _recall_or_create_bank(
         bank_id: 记忆库标识。
         query: 用户消息。
         log: 日志对象。
+        max_tokens: 返回内容的 token 预算，交给服务端截断。
 
     Returns:
         ``recall`` 的原始响应；库不存在时返回空结果。
@@ -191,6 +212,7 @@ async def _recall_or_create_bank(
             query,
             types=_RECALL_TYPES,
             budget=_RECALL_BUDGET,
+            max_tokens=max_tokens,
             timeout=_REQUEST_TIMEOUT,
         )
     except HindsightBankNotFoundError:
@@ -213,18 +235,25 @@ async def recall_memories(
         quantity: int,
         log,
         *,
+        max_tokens: int = _DEFAULT_RECALL_TOKENS,
         timeout: float = _DEFAULT_TIMEOUT,
 ) -> str:
     """召回与当前消息相关的记忆。
 
     任何失败都返回空串：记忆是可选的增强，不能因为它让对话失败或变慢。
 
+    有两道互不干扰的闸门，先到者为准：``max_tokens`` 交给服务端按分词器
+    精确截断（token 维度），``quantity`` 在本地按条数截断（条数维度）。
+    只留条数的话，5 条长 observation 就能把上下文塞爆；只留 token 的话，
+    一个短句预算里可能挤进十几条，模型反而抓不住重点。
+
     Args:
         client: 已配置好的 Hindsight 客户端。
         bank_id: 记忆库标识。
         query: 用户这一轮的原始消息。
-        quantity: 最多注入几条。
+        quantity: 最多注入几条，条数上限。
         log: 日志对象，需提供 debug/warning。
+        max_tokens: 记忆正文的总 token 预算，由服务端截断。
         timeout: 整体超时秒数。必须大于 :data:`_REQUEST_TIMEOUT`，否则
             外层 wait_for 会先掐断正在飞的 HTTP 请求。
 
@@ -237,7 +266,9 @@ async def recall_memories(
 
     try:
         data = await asyncio.wait_for(
-            _recall_or_create_bank(client, bank_id, query, log),
+            _recall_or_create_bank(
+                client, bank_id, query, log, max_tokens=max_tokens
+            ),
             timeout=timeout,
         )
     except asyncio.TimeoutError:
@@ -251,7 +282,13 @@ async def recall_memories(
     # source_facts 可能为 None，统一按空列表处理。
     text = format_memories(data.get("results") or [], quantity)
     if text:
-        log.debug(f"已召回记忆 {text.count('- ')} 条用于本轮对话")
+        # format_memories 把页眉和记忆用 "\n" 拼起来，所以换行数正好等于
+        # 记忆条数（N 条 = N 个换行）。不用 text.count("- ")：记忆正文里
+        # 出现「- 」就会被多算，日志失真反而误导排查。
+        count = text.count("\n")
+        log.debug(
+            f"已召回记忆 {count} 条，注入 {len(text)} 字符（预算 {max_tokens} token）"
+        )
     else:
         log.debug("本轮没有命中记忆")
     return text
