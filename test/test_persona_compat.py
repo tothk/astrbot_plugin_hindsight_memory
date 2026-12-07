@@ -11,11 +11,14 @@ from astrbot_plugin_hindsight_memory.core.persona import persona_from_conversati
 class FakeConversationManager:
     def __init__(self, conversation=None):
         self.conversation = conversation
+        self.calls = []
 
     async def get_curr_conversation_id(self, umo):
+        self.calls.append("get_curr_conversation_id")
         return "cid" if self.conversation else None
 
     async def get_conversation(self, umo, cid):
+        self.calls.append("get_conversation")
         return self.conversation
 
 
@@ -49,6 +52,9 @@ class TestPersonaFromConversation:
 
         assert result == "persona-a"
         assert calls == [("qq:friend:123", "qq")]
+        # The modern signature resolves the persona itself, so the plugin must
+        # not pay for conversation lookups on the common path.
+        assert context.conversation_manager.calls == []
 
     async def test_legacy_four_arg_shape(self):
         calls = []

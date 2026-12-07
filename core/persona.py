@@ -19,17 +19,6 @@ async def persona_from_conversation(context: Context, event: AstrMessageEvent) -
         The persona ID, or an empty string when it cannot be resolved.
     """
     try:
-        conversation_manager = context.conversation_manager
-        curr_cid = await conversation_manager.get_curr_conversation_id(
-            event.unified_msg_origin
-        )
-        conversation = (
-            await conversation_manager.get_conversation(
-                event.unified_msg_origin, curr_cid
-            )
-            if curr_cid
-            else None
-        )
         persona_manager = context.persona_manager
         umo = event.unified_msg_origin
         platform_name = event.get_platform_name()
@@ -40,6 +29,15 @@ async def persona_from_conversation(context: Context, event: AstrMessageEvent) -
             )
         except TypeError:
             # AstrBot < 4.30: conversation/config overrides were passed in.
+            # Only this branch needs the persisted conversation, so the two
+            # database round trips stay out of the common path.
+            conversation_manager = context.conversation_manager
+            curr_cid = await conversation_manager.get_curr_conversation_id(umo)
+            conversation = (
+                await conversation_manager.get_conversation(umo, curr_cid)
+                if curr_cid
+                else None
+            )
             result = await persona_manager.resolve_selected_persona(
                 umo=umo,
                 conversation_persona_id=(
