@@ -18,16 +18,11 @@ if TYPE_CHECKING:
     from ..db.models.sql_model_manager import SqlModelManager
 
 
-# 用户打断生成时，AstrBot 会造一条 role="assistant"、正文恰好是这个字符串的
-# 伪回复（astrbot/core/agent/runners/tool_loop_agent_runner.py:118 的
-# USER_INTERRUPTION_MESSAGE，由 :1573 _finalize_aborted_step() 构造），
-# 并且照样调用 on_agent_done 通知插件 —— 也就是说它会以正常回复的身份
-# 到达 on_llm_response 钩子。
-#
-# 光靠 event.is_stopped() / agent_stop_requested 挡不住：钩子被调用的时刻，
-# astrbot/core/astr_agent_run_util.py 的 aborted 分支已经 clear_result() 清掉
-# stopped、并把 agent_stop_requested 复位成 False，插件看到的两个信号都可能是假。
-# 所以这里再加一条纯文本判据：正文正好是这句占位符，就一定不是模型说的话。
+# AstrBot 打断生成时会造一条 role="assistant"、正文恰好是这个字符串的伪回复
+# （tool_loop_agent_runner.py 的 USER_INTERRUPTION_MESSAGE）。在 4.30 之前它会
+# 以正常回复身份到达 on_llm_response；4.30 起合成中断回复不再触发该钩子，
+# 这条文本判据主要服务于旧宿主。停止信号在钩子触发时可能已被复位，所以
+# 对旧宿主仍保留这条纯文本兜底：正文正好是这句占位符就不是模型说的话。
 USER_INTERRUPTION_MESSAGE = "Output stopped."
 
 

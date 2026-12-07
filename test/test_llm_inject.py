@@ -225,7 +225,7 @@ class TestQuerySource:
 class TestEndToEnd:
     async def test_memory_reaches_provider_but_not_history(self) -> None:
         """真正组装一次上下文，确认「模型看得到、历史里没有」。"""
-        from astrbot.core.agent.message import Message, dump_messages_with_checkpoints
+        from astrbot.core.agent.message import Message, dump_messages
 
         req = build_request(prompt="今天好累啊")
         await call_hook(FakeMemory(), FakeEvent(), req)
@@ -234,5 +234,5 @@ class TestEndToEnd:
         blocks = context["content"]
         assert any("她上周加班到很晚" in block.get("text", "") for block in blocks)
 
-        dumped = dump_messages_with_checkpoints([Message.model_validate(context)])
+        dumped = dump_messages([Message.model_validate(context)])
         assert "她上周加班到很晚" not in str(dumped)
