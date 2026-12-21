@@ -357,6 +357,7 @@ class TestEnsureBankOnStart:
 
         await service.start()
         try:
+            await service._startup_task
             assert client.ensure_calls == [service._config.bank_id]
         finally:
             await service.stop()
@@ -367,6 +368,7 @@ class TestEnsureBankOnStart:
 
         await service.start()
         try:
+            await service._startup_task
             assert any("不存在，已按默认配置创建" in msg for msg in log.text_of("info"))
         finally:
             await service.stop()
@@ -380,6 +382,7 @@ class TestEnsureBankOnStart:
 
         await service.start()  # 不应抛异常
         try:
+            await service._startup_task
             assert service._task is not None, "每日补投任务仍应启动"
             assert any("无法确认记忆库" in msg for msg in log.text_of("warning"))
         finally:
@@ -406,12 +409,73 @@ class TestEnsureBankOnStart:
         memory_service._ENSURE_BANK_TIMEOUT = 0.01
         try:
             await service.start()
+            await service._startup_task
             assert service._task is not None
             assert any("确认记忆库超时" in msg for msg in log.text_of("warning"))
         finally:
             release.set()
             memory_service._ENSURE_BANK_TIMEOUT = original
             await service.stop()
+
+    async def test_start_returns_while_ensure_bank_is_blocked(self, log):
+        # 启动补投在后台执行，插件加载不能等远端建库。
+        service, _sync = make_service(log)
+        release = asyncio.Event()
+
+        class SlowClient(FakeBankClient):
+            async def ensure_bank(self, bank_id: str) -> bool:
+                await release.wait()
+                return False
+
+        service._client = SlowClient()
+        try:
+            await asyncio.wait_for(service.start(), timeout=0.1)
+            assert service._startup_task is not None
+            assert not service._startup_task.done()
+            assert service._task is not None
+            assert service._reconcile_task is not None
+        finally:
+            release.set()
+            await service.stop()
+
+    async def test_start_returns_while_startup_sync_is_blocked(self, log):
+        # 启动补投的 HTTP 请求同样不能阻塞插件加载。
+        service, sync = make_service(log)
+        release = asyncio.Event()
+        entered = asyncio.Event()
+
+        async def blocking_run():
+            entered.set()
+            await release.wait()
+            return SyncOutcome()
+
+        sync.run = blocking_run  # type: ignore[method-assign]
+        service._client = FakeBankClient(created=False)
+        try:
+            await asyncio.wait_for(service.start(), timeout=0.1)
+            await asyncio.wait_for(entered.wait(), timeout=0.1)
+            assert service._startup_task is not None
+            assert not service._startup_task.done()
+        finally:
+            release.set()
+            await service.stop()
+
+    async def test_stop_cancels_inflight_startup_task(self, log):
+        service, _sync = make_service(log)
+        entered = asyncio.Event()
+
+        class HangingClient(FakeBankClient):
+            async def ensure_bank(self, bank_id: str) -> bool:
+                entered.set()
+                await asyncio.Event().wait()
+                return False
+
+        service._client = HangingClient()
+        await service.start()
+        await entered.wait()
+        await service.stop()
+
+        assert service._startup_task is None
 
 
 class TestStartupCatchUp:
@@ -437,6 +501,7 @@ class TestStartupCatchUp:
         service._client = Client(created=False)
         await service.start()
         try:
+            await service._startup_task
             assert order == ["ensure", "run"]
             assert sync.calls == 1
             assert any("启动补投" in msg for msg in log.text_of("info"))

@@ -299,6 +299,19 @@ class TestEnqueueAndResolve:
             "op-三",
         ]
 
+    def test_pending_operations_pagination(self, sql) -> None:
+        for i in range(105):
+            row = sql.insert_raw(make_raw(text=f"消息{i}"))
+            sql.mark_enqueued([row.id], operation_id=f"op-{i}")
+
+        first = sql.pending_operations(limit=100)
+        assert len(first) == 100
+
+        rest = sql.pending_operations(limit=100, after_id=first[-1].id)
+        assert [op.operation_id for op in rest] == [
+            f"op-{i}" for i in range(100, 105)
+        ]
+
 
 class TestInsertMany:
     """批量写入：一次事务写多行，并把判重结果如实报出来。"""
@@ -410,7 +423,7 @@ class TestCrashRecovery:
                     return {"status": "completed"}
                 raise HindsightOperationNotFoundError("查无此操作")
 
-            async def retry_operation(self, bank_id, operation_id):
+            async def retry_operation(self, bank_id, operation_id, *, timeout=None):
                 raise AssertionError("操作不存在，retry 无从谈起")
 
         sql.insert_raw(make_raw(text="崩前的记录"))

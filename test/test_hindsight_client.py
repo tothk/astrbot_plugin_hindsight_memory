@@ -87,6 +87,19 @@ class TestHasExplicitPort:
     def test_ipv6_without_port(self):
         assert _has_explicit_port("http://[::1]") is False
 
+    def test_userinfo_colon_is_not_a_port(self):
+        assert _has_explicit_port("http://user:pass@host") is False
+
+    def test_userinfo_with_port(self):
+        assert _has_explicit_port("http://user:pass@host:8888") is True
+
+    def test_userinfo_with_port_and_path(self):
+        assert _has_explicit_port("http://user:pass@host:8888/api") is True
+
+    def test_ipv6_userinfo(self):
+        assert _has_explicit_port("http://user:pass@[::1]:8888") is True
+        assert _has_explicit_port("http://user:pass@[::1]") is False
+
 
 class TestQuoteBank:
     def test_plain(self):
@@ -148,6 +161,14 @@ class TestFromConfig:
     def test_host_with_port_wins(self):
         client = HindsightClient.from_config("http://localhost:9000", 8888)
         assert client.base_url == "http://localhost:9000"
+
+    def test_host_with_userinfo_and_no_port_gets_configured_port(self):
+        client = HindsightClient.from_config("http://user:pass@host", 8888)
+        assert client.base_url == "http://user:pass@host:8888"
+
+    def test_host_with_userinfo_and_port_wins(self):
+        client = HindsightClient.from_config("http://user:pass@host:9000", 8888)
+        assert client.base_url == "http://user:pass@host:9000"
 
 
 class TestHeaders:
@@ -347,6 +368,21 @@ class TestOperations:
         await make_client(rec).retry_operation("b1", "op-1")
         assert rec.last.method == "POST"
         assert rec.last.url.path == "/v1/default/banks/b1/operations/op-1/retry"
+
+    async def test_retry_operation_passes_timeout(self):
+        rec = Recorder({"/retry": httpx.Response(200, json={"success": True})})
+        client = make_client(rec)
+        captured: dict = {}
+        original = client._request
+
+        async def spy(method, path, **kwargs):
+            captured.update(kwargs)
+            return await original(method, path, **kwargs)
+
+        client._request = spy  # type: ignore[method-assign]
+        await client.retry_operation("b1", "op-1", timeout=2.5)
+
+        assert captured["timeout"] == 2.5
 
     async def test_operation_404_is_distinguished_from_bank_404(self):
         """操作不存在与库不存在都是 404，但补救办法完全不同。"""

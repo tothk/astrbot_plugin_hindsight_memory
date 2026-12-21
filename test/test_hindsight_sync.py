@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from astrbot_plugin_hindsight_memory.db.models.models import RawMessage
+from astrbot_plugin_hindsight_memory.hindsight import sync as sync_module
 from astrbot_plugin_hindsight_memory.hindsight.client import (
     HindsightConnectionError,
     HindsightOperationNotFoundError,
@@ -246,8 +247,12 @@ class FakeStore:
         self.enqueued.append((id_list, operation_id))
         return id_list
 
-    def pending_operations(self, limit: int = 100) -> list:
-        return self.operations[:limit]
+    def pending_operations(self, limit: int = 100, *, after_id: int = 0) -> list:
+        return [
+            op
+            for op in self.operations
+            if after_id <= 0 or getattr(op, "id", 0) > after_id
+        ][:limit]
 
     def resolve_operation(
         self, operation_id: str, *, status: str, error: str = "", attempts=None
@@ -260,9 +265,9 @@ class FakeStore:
         return 1
 
 
-def make_operation(operation_id: str, *, attempts: int = 0):
+def make_operation(operation_id: str, *, attempts: int = 0, id: int = 0):
     """造一条本地记下的批次凭据。"""
-    return SimpleNamespace(operation_id=operation_id, attempts=attempts)
+    return SimpleNamespace(id=id, operation_id=operation_id, attempts=attempts)
 
 
 class FakeClient:
@@ -287,6 +292,7 @@ class FakeClient:
         self.async_modes: list[bool] = []
         self.operation_ids: list[str | None] = []
         self.retried: list[str] = []
+        self.retry_timeouts: list[float | None] = []
 
     async def retain(
         self,
@@ -314,7 +320,10 @@ class FakeClient:
     async def get_operation(self, bank_id: str, operation_id: str, *, timeout=None) -> dict:
         return self.statuses.get(operation_id, {"status": "pending"})
 
-    async def retry_operation(self, bank_id: str, operation_id: str) -> dict:
+    async def retry_operation(
+        self, bank_id: str, operation_id: str, *, timeout=None
+    ) -> dict:
+        self.retry_timeouts.append(timeout)
         if self.retry_error is not None:
             raise self.retry_error
         self.retried.append(operation_id)
@@ -503,6 +512,7 @@ class TestReconcile:
             store, client, bank_id="dev", max_chars=10_000, log=log
         ).run()
         assert client.retried == ["op-1"]
+        assert client.retry_timeouts == [sync_module._RETRY_TIMEOUT]
         # 重试后变回 pending，等下一轮再看
         assert store.resolved == [("op-1", "pending")]
         assert outcome.retried == 1
@@ -547,6 +557,47 @@ class TestReconcile:
         assert store.resolved == [("op-1", "failed")]
         assert outcome.retried == 0
         assert outcome.released == 0
+
+    async def test_retry_connection_error_stops_the_whole_round(self, log) -> None:
+        """retry 接口不可达时只试第一条，避免失败批次逐个等满超时。"""
+        store = FakeStore([])
+        store.operations = [
+            make_operation("op-1"),
+            make_operation("op-2"),
+            make_operation("op-3"),
+        ]
+        client = FakeClient(
+            statuses={
+                "op-1": {"status": "failed"},
+                "op-2": {"status": "failed"},
+                "op-3": {"status": "failed"},
+            },
+            retry_error=HindsightConnectionError("retry 超时"),
+        )
+        outcome = await HindsightSync(
+            store, client, bank_id="dev", max_chars=10_000, log=log
+        ).run()
+
+        assert client.retry_timeouts == [sync_module._RETRY_TIMEOUT]
+        assert store.resolved == [("op-1", "failed")]
+        assert outcome.retried == 0
+        assert outcome.released == 0
+        assert any("重试接口不可达" in msg for msg in log.text_of("warning"))
+
+    async def test_reconcile_pages_past_stuck_old_batches(self, log) -> None:
+        """前 100 条长期处理中时，第 101 条仍要在同一轮被对账。"""
+        store = FakeStore([])
+        store.operations = [make_operation(f"op-{i}", id=i) for i in range(1, 101)]
+        store.operations.append(make_operation("op-101", id=101))
+        statuses = {f"op-{i}": {"status": "processing"} for i in range(1, 101)}
+        statuses["op-101"] = {"status": "completed"}
+        client = FakeClient(statuses=statuses)
+        outcome = await HindsightSync(
+            store, client, bank_id="dev", max_chars=10_000, log=log
+        ).run()
+
+        assert store.resolved == [("op-101", "completed")]
+        assert outcome.completed == 1
 
     async def test_query_error_skips_that_batch(self, log) -> None:
         """单个批次查询出错（非网络故障）不影响别的批次。"""
@@ -712,4 +763,3 @@ async def _raise_operation_missing(
     bank_id: str, operation_id: str, *, timeout=None
 ) -> dict:
     raise HindsightOperationNotFoundError("操作不存在")
-

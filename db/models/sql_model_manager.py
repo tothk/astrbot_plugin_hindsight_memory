@@ -320,8 +320,10 @@ class SqlModelManager:
             )
         return ordered
 
-    def pending_operations(self, limit: int = 100) -> list[SyncOperation]:
-        """取出还没有结论的提交批次，按创建顺序。
+    def pending_operations(
+        self, limit: int = 100, *, after_id: int = 0
+    ) -> list[SyncOperation]:
+        """按 id 游标分页取出还没有结论的提交批次，按创建顺序。
 
         包含 ``failed`` 的批次：它们还没被解决，下一轮巡检要接着调 retry。
         只排除 ``completed``——那才是真正的终点，记录也已在完成时删掉。
@@ -332,13 +334,14 @@ class SqlModelManager:
 
         Args:
             limit: 最多取多少条。
+            after_id: 上一页最后一条的 id；只取 id 更大的批次。
 
         Returns:
             状态为 ``pending`` 或 ``failed`` 的批次列表。
         """
         statement = (
             select(SyncOperation)
-            .where(SyncOperation.status != "completed")
+            .where(SyncOperation.status != "completed", SyncOperation.id > after_id)
             .order_by(SyncOperation.id)
             .limit(limit)
         )

@@ -10,6 +10,7 @@
 """
 
 import asyncio
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -36,7 +37,7 @@ class BaseStore:
         # 认领语义：返回真正拿到的行，调用方据此过滤原批次。
         return list(ids)
 
-    def pending_operations(self, limit: int = 100):
+    def pending_operations(self, limit: int = 100, *, after_id: int = 0):
         return []
 
     def resolve_operation(
@@ -194,7 +195,7 @@ class TestStoreFailuresBecomeOutcome:
             def __init__(self):
                 self.resolved = []
 
-            def pending_operations(self, limit: int = 100):
+            def pending_operations(self, limit: int = 100, *, after_id: int = 0):
                 return [make_operation("op-bad"), make_operation("op-good")]
 
             def resolve_operation(self, operation_id, *, status, error="", attempts=None):
@@ -216,7 +217,7 @@ class TestStoreFailuresBecomeOutcome:
         # 撤回失败时这批记录会继续停在「已入队」，下轮再试；
         # 但整轮同步不该因此中断。
         class BrokenReleaseStore(BaseStore):
-            def pending_operations(self, limit: int = 100):
+            def pending_operations(self, limit: int = 100, *, after_id: int = 0):
                 return [make_operation("op-gone")]
 
             def release_operation(self, operation_id: str) -> int:
@@ -235,10 +236,41 @@ class TestStoreFailuresBecomeOutcome:
         assert outcome.released == 0
         assert outcome.ok is True
 
+    async def test_release_runs_off_event_loop_thread(self, log):
+        # SQLite 写锁竞争时 release_operation 可能阻塞数秒，必须放在工作线程里，
+        # 不能冻结事件循环。
+        loop_thread = threading.get_ident()
+
+        class ThreadRecordingStore(BaseStore):
+            def __init__(self):
+                self.release_thread = None
+
+            def pending_operations(self, limit: int = 100, *, after_id: int = 0):
+                return [make_operation("op-gone")]
+
+            def release_operation(self, operation_id: str) -> int:
+                self.release_thread = threading.get_ident()
+                return 1
+
+        class MissingClient:
+            async def get_operation(self, bank_id, operation_id, *, timeout=None):
+                from astrbot_plugin_hindsight_memory.hindsight.client import (
+                    HindsightOperationNotFoundError,
+                )
+
+                raise HindsightOperationNotFoundError("已清理")
+
+        store = ThreadRecordingStore()
+        outcome = await make_sync(store, MissingClient(), log=log).reconcile()
+
+        assert outcome.released == 1
+        assert store.release_thread is not None
+        assert store.release_thread != loop_thread
+
     async def test_reconcile_pending_read_failure_does_not_block_submit(self, log):
         # 对账读不到批次，投递新内容仍然有意义。
         class BrokenPendingStore(BaseStore):
-            def pending_operations(self, limit: int = 100):
+            def pending_operations(self, limit: int = 100, *, after_id: int = 0):
                 raise RuntimeError("database is locked")
 
             def list_unflushed(self, limit: int = 1000):
