@@ -247,8 +247,12 @@ class FakeStore:
         self.enqueued.append((id_list, operation_id))
         return id_list
 
-    def pending_operations(self, limit: int = 100) -> list:
-        return self.operations[:limit]
+    def pending_operations(self, limit: int = 100, *, after_id: int = 0) -> list:
+        return [
+            op
+            for op in self.operations
+            if after_id <= 0 or getattr(op, "id", 0) > after_id
+        ][:limit]
 
     def resolve_operation(
         self, operation_id: str, *, status: str, error: str = "", attempts=None
@@ -261,9 +265,9 @@ class FakeStore:
         return 1
 
 
-def make_operation(operation_id: str, *, attempts: int = 0):
+def make_operation(operation_id: str, *, attempts: int = 0, id: int = 0):
     """造一条本地记下的批次凭据。"""
-    return SimpleNamespace(operation_id=operation_id, attempts=attempts)
+    return SimpleNamespace(id=id, operation_id=operation_id, attempts=attempts)
 
 
 class FakeClient:
@@ -579,6 +583,21 @@ class TestReconcile:
         assert outcome.retried == 0
         assert outcome.released == 0
         assert any("重试接口不可达" in msg for msg in log.text_of("warning"))
+
+    async def test_reconcile_pages_past_stuck_old_batches(self, log) -> None:
+        """前 100 条长期处理中时，第 101 条仍要在同一轮被对账。"""
+        store = FakeStore([])
+        store.operations = [make_operation(f"op-{i}", id=i) for i in range(1, 101)]
+        store.operations.append(make_operation("op-101", id=101))
+        statuses = {f"op-{i}": {"status": "processing"} for i in range(1, 101)}
+        statuses["op-101"] = {"status": "completed"}
+        client = FakeClient(statuses=statuses)
+        outcome = await HindsightSync(
+            store, client, bank_id="dev", max_chars=10_000, log=log
+        ).run()
+
+        assert store.resolved == [("op-101", "completed")]
+        assert outcome.completed == 1
 
     async def test_query_error_skips_that_batch(self, log) -> None:
         """单个批次查询出错（非网络故障）不影响别的批次。"""

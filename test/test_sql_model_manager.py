@@ -299,6 +299,19 @@ class TestEnqueueAndResolve:
             "op-三",
         ]
 
+    def test_pending_operations_pagination(self, sql) -> None:
+        for i in range(105):
+            row = sql.insert_raw(make_raw(text=f"消息{i}"))
+            sql.mark_enqueued([row.id], operation_id=f"op-{i}")
+
+        first = sql.pending_operations(limit=100)
+        assert len(first) == 100
+
+        rest = sql.pending_operations(limit=100, after_id=first[-1].id)
+        assert [op.operation_id for op in rest] == [
+            f"op-{i}" for i in range(100, 105)
+        ]
+
 
 class TestInsertMany:
     """批量写入：一次事务写多行，并把判重结果如实报出来。"""

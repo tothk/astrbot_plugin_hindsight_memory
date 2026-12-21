@@ -72,6 +72,12 @@ _RECONCILE_TIMEOUT = 10.0
 # ``reconcile()`` 提前结束本轮。
 _RETRY_TIMEOUT = 10.0
 
+# 对账时每页取多少条待查批次。
+#
+# 必须按 id 游标分页遍历，而不是只取第一页：老批次长期停在
+# pending/processing 时，只取前 limit 条会让后面的新批次永远排不上。
+_RECONCILE_PAGE_SIZE = 100
+
 
 def _sanitize_speaker(name: str) -> str:
     """把平台给的名字洗成可以安全拼进 ``Name (time): text`` 的形式。
@@ -326,8 +332,10 @@ class SyncStore(Protocol):
         """
         ...
 
-    def pending_operations(self, limit: int = 100) -> list[SyncOperation]:
-        """取出还没有结论的批次。"""
+    def pending_operations(
+        self, limit: int = 100, *, after_id: int = 0
+    ) -> list[SyncOperation]:
+        """按 id 游标分页取出还没有结论的批次。"""
         ...
 
     def resolve_operation(
@@ -498,85 +506,108 @@ class HindsightSync:
 
             状态查询用短超时（``_RECONCILE_TIMEOUT``）而不是客户端默认的 30 秒：
             对账会被周期任务频繁调用，一条卡住不该拖住整轮。
+
+            待查批次按 id 游标分页遍历完，不能只取第一页：老批次长期停在
+            pending/processing 时，否则后面的新批次永远排不上。
         """
         completed = retried = released = 0
+        after_id = 0
 
-        try:
-            pending = await asyncio.to_thread(self._store.pending_operations)
-        except Exception as exc:
-            # 对账读不到批次不该让整轮同步失败：投递新内容仍然有意义。
-            self._log.error(f"读取待对账批次失败: {exc}")
-            return SyncOutcome()
-
-        for record in pending:
-            operation_id = record.operation_id
+        while True:
             try:
-                data = await self._client.get_operation(
-                    self._bank_id, operation_id, timeout=_RECONCILE_TIMEOUT
+                pending = await asyncio.to_thread(
+                    self._store.pending_operations,
+                    limit=_RECONCILE_PAGE_SIZE,
+                    after_id=after_id,
                 )
-            except HindsightOperationNotFoundError:
-                # 查询用的 id 就是提交时用的那个，所以 404 只有两种可能：
-                #   1. 提交根本没到达服务端（发出前崩溃、网络断了）；
-                #   2. 操作早已完成并被服务端清理（保留期到期）。
-                # 两种情况都只能退回重投。第 2 种会造成一次重复追加，但正常
-                # 批次每轮同步都会被查到，活不到被清理，所以概率极低。
-                released += await self._release(operation_id, "服务端查无此操作")
-                continue
-            except HindsightConnectionError as exc:
-                # 连不上就别再查了：后面每一条都会以同样的方式超时。
-                # 已经处理完的批次保留成果，剩下的下一轮再来。
-                self._log.warning(
-                    f"对账中断，服务端不可达（{len(pending)} 条待查）：{exc}"
+            except Exception as exc:
+                # 对账读不到批次不该让整轮同步失败：投递新内容仍然有意义。
+                self._log.error(f"读取待对账批次失败: {exc}")
+                return SyncOutcome(
+                    completed=completed, retried=retried, released=released
                 )
+
+            if not pending:
                 break
-            except HindsightError as exc:
-                self._log.warning(f"查询操作状态失败（{operation_id}）：{exc}")
-                continue
 
-            status = str(data.get("status") or "").lower()
-
-            if status == "completed":
+            aborted = False
+            for record in pending:
+                operation_id = record.operation_id
                 try:
-                    resolved = await asyncio.to_thread(
-                        self._store.resolve_operation, operation_id, status="completed"
+                    data = await self._client.get_operation(
+                        self._bank_id, operation_id, timeout=_RECONCILE_TIMEOUT
                     )
-                except Exception as exc:
-                    # 单个批次写不进去就跳过它，别让别的批次跟着这轮白跑。
-                    self._log.error(f"标记批次完成失败（{operation_id}）：{exc}")
+                except HindsightOperationNotFoundError:
+                    # 查询用的 id 就是提交时用的那个，所以 404 只有两种可能：
+                    #   1. 提交根本没到达服务端（发出前崩溃、网络断了）；
+                    #   2. 操作早已完成并被服务端清理（保留期到期）。
+                    # 两种情况都只能退回重投。第 2 种会造成一次重复追加，但正常
+                    # 批次每轮同步都会被查到，活不到被清理，所以概率极低。
+                    released += await self._release(operation_id, "服务端查无此操作")
                     continue
-                completed += 1
-                # 报「实际落地几行 / 认领时几行」两个数：只报一个总数时，
-                # 回写少了也看不出来，正是区间串批次那个 bug 长期隐身的原因。
-                expected = getattr(record, "items_count", 0)
-                landed = (
-                    f"{resolved}/{expected} 条"
-                    if expected
-                    else f"{resolved} 条"
-                )
-                self._log.info(
-                    f"对账完成：operation={operation_id} {landed}记录已确认落地"
-                )
-                continue
-
-            if status in ("failed", "cancelled", "not_found"):
-                try:
-                    retried, released = await self._handle_failure(
-                        record, status=str(data.get("error_message") or status),
-                        retried=retried, released=released,
-                    )
                 except HindsightConnectionError as exc:
-                    # retry 接口不可达与查询接口不可达同理：后面每条都会
-                    # 以同样的方式超时，提前结束这一轮，下一轮再来。
+                    # 连不上就别再查了：后面每一条都会以同样的方式超时。
+                    # 已经处理完的批次保留成果，剩下的下一轮再来。
                     self._log.warning(
-                        f"对账中断，重试接口不可达（{operation_id}）：{exc}"
+                        f"对账中断，服务端不可达（当前页 {len(pending)} 条待查）：{exc}"
                     )
+                    aborted = True
                     break
-                except Exception as exc:
-                    self._log.error(f"处理失败批次出错（{operation_id}）：{exc}")
-                continue
+                except HindsightError as exc:
+                    self._log.warning(f"查询操作状态失败（{operation_id}）：{exc}")
+                    continue
 
-            # pending / processing：还在跑，下一轮再看。
-            self._log.debug(f"操作仍在处理中（{operation_id}）：{status or '未知'}")
+                status = str(data.get("status") or "").lower()
+
+                if status == "completed":
+                    try:
+                        resolved = await asyncio.to_thread(
+                            self._store.resolve_operation,
+                            operation_id,
+                            status="completed",
+                        )
+                    except Exception as exc:
+                        # 单个批次写不进去就跳过它，别让别的批次跟着这轮白跑。
+                        self._log.error(f"标记批次完成失败（{operation_id}）：{exc}")
+                        continue
+                    completed += 1
+                    # 报「实际落地几行 / 认领时几行」两个数：只报一个总数时，
+                    # 回写少了也看不出来，正是区间串批次那个 bug 长期隐身的原因。
+                    expected = getattr(record, "items_count", 0)
+                    landed = (
+                        f"{resolved}/{expected} 条"
+                        if expected
+                        else f"{resolved} 条"
+                    )
+                    self._log.info(
+                        f"对账完成：operation={operation_id} {landed}记录已确认落地"
+                    )
+                    continue
+
+                if status in ("failed", "cancelled", "not_found"):
+                    try:
+                        retried, released = await self._handle_failure(
+                            record, status=str(data.get("error_message") or status),
+                            retried=retried, released=released,
+                        )
+                    except HindsightConnectionError as exc:
+                        # retry 接口不可达与查询接口不可达同理：后面每条都会
+                        # 以同样的方式超时，提前结束这一轮，下一轮再来。
+                        self._log.warning(
+                            f"对账中断，重试接口不可达（{operation_id}）：{exc}"
+                        )
+                        aborted = True
+                        break
+                    except Exception as exc:
+                        self._log.error(f"处理失败批次出错（{operation_id}）：{exc}")
+                    continue
+
+                # pending / processing：还在跑，下一轮再看。
+                self._log.debug(f"操作仍在处理中（{operation_id}）：{status or '未知'}")
+
+            if aborted or len(pending) < _RECONCILE_PAGE_SIZE:
+                break
+            after_id = pending[-1].id
 
         return SyncOutcome(completed=completed, retried=retried, released=released)
 
