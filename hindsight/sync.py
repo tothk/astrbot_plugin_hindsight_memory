@@ -511,7 +511,7 @@ class HindsightSync:
                 #   2. 操作早已完成并被服务端清理（保留期到期）。
                 # 两种情况都只能退回重投。第 2 种会造成一次重复追加，但正常
                 # 批次每轮同步都会被查到，活不到被清理，所以概率极低。
-                released += self._release(operation_id, "服务端查无此操作")
+                released += await self._release(operation_id, "服务端查无此操作")
                 continue
             except HindsightConnectionError as exc:
                 # 连不上就别再查了：后面每一条都会以同样的方式超时。
@@ -592,7 +592,7 @@ class HindsightSync:
         attempts = (record.attempts or 0) + 1
 
         if attempts >= MAX_ATTEMPTS:
-            released += self._release(
+            released += await self._release(
                 operation_id, f"已失败 {attempts} 次：{status}"
             )
             return retried, released
@@ -600,7 +600,7 @@ class HindsightSync:
         try:
             await self._client.retry_operation(self._bank_id, operation_id)
         except HindsightOperationNotFoundError:
-            released += self._release(operation_id, "重试时发现操作已不存在")
+            released += await self._release(operation_id, "重试时发现操作已不存在")
             return retried, released
         except HindsightError as exc:
             # 连 retry 请求都发不出去（服务挂了），保持 failed，下一轮再试。
@@ -626,7 +626,7 @@ class HindsightSync:
         )
         return retried + 1, released
 
-    def _release(self, operation_id: str, reason: str) -> int:
+    async def _release(self, operation_id: str, reason: str) -> int:
         """放弃一个批次，把记录退回待投递。
 
         Args:
@@ -641,7 +641,9 @@ class HindsightSync:
             下一轮对账再试一次。抛出去则会让整轮同步连同别的批次一起中断。
         """
         try:
-            released_rows = self._store.release_operation(operation_id)
+            released_rows = await asyncio.to_thread(
+                self._store.release_operation, operation_id
+            )
         except Exception as exc:
             self._log.error(f"撤回批次失败（{operation_id}）：{exc}")
             return 0
