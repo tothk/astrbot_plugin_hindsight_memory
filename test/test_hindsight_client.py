@@ -87,6 +87,19 @@ class TestHasExplicitPort:
     def test_ipv6_without_port(self):
         assert _has_explicit_port("http://[::1]") is False
 
+    def test_userinfo_colon_is_not_a_port(self):
+        assert _has_explicit_port("http://user:pass@host") is False
+
+    def test_userinfo_with_port(self):
+        assert _has_explicit_port("http://user:pass@host:8888") is True
+
+    def test_userinfo_with_port_and_path(self):
+        assert _has_explicit_port("http://user:pass@host:8888/api") is True
+
+    def test_ipv6_userinfo(self):
+        assert _has_explicit_port("http://user:pass@[::1]:8888") is True
+        assert _has_explicit_port("http://user:pass@[::1]") is False
+
 
 class TestQuoteBank:
     def test_plain(self):
@@ -148,6 +161,14 @@ class TestFromConfig:
     def test_host_with_port_wins(self):
         client = HindsightClient.from_config("http://localhost:9000", 8888)
         assert client.base_url == "http://localhost:9000"
+
+    def test_host_with_userinfo_and_no_port_gets_configured_port(self):
+        client = HindsightClient.from_config("http://user:pass@host", 8888)
+        assert client.base_url == "http://user:pass@host:8888"
+
+    def test_host_with_userinfo_and_port_wins(self):
+        client = HindsightClient.from_config("http://user:pass@host:9000", 8888)
+        assert client.base_url == "http://user:pass@host:9000"
 
 
 class TestHeaders:

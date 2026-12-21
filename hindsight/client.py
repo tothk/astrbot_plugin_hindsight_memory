@@ -664,11 +664,13 @@ def _has_explicit_port(url: str) -> bool:
         存在显式端口时返回 True。
     """
     authority = url.split("://", 1)[-1].split("/", 1)[0]
+    # userinfo 中的冒号不是端口分隔符，先取最后一个 @ 之后的 host[:port]。
+    hostport = authority.rsplit("@", 1)[-1]
     # IPv6 字面量形如 [::1]:8888，冒号出现在方括号内不算端口分隔符。
-    if authority.startswith("["):
-        _, _, rest = authority.partition("]")
+    if hostport.startswith("["):
+        _, _, rest = hostport.partition("]")
         return rest.startswith(":")
-    return ":" in authority
+    return ":" in hostport
 
 
 def _quote_bank(bank_id: str) -> str:
