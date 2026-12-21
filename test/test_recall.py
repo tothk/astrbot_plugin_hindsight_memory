@@ -9,6 +9,7 @@ import asyncio
 
 import pytest
 
+from astrbot_plugin_hindsight_memory.core import recall as recall_module
 from astrbot_plugin_hindsight_memory.core.recall import (
     _DEFAULT_TIMEOUT,
     _REQUEST_TIMEOUT,
@@ -98,6 +99,34 @@ class TestRecallOrCreateBank:
         await asyncio.sleep(0)
         assert client.calls == [("recall", "b1", "q"), ("ensure_bank", "b1")]
         assert any("不存在" in m for m in log.text_of("info"))
+
+    async def test_background_creation_task_is_referenced_until_done(self):
+        client = FakeClient(
+            responses=[HindsightBankNotFoundError("Bank 'b1' not found")]
+        )
+        release = asyncio.Event()
+        entered = asyncio.Event()
+        original_ensure = client.ensure_bank
+
+        async def blocking_ensure(bank_id):
+            entered.set()
+            await release.wait()
+            return await original_ensure(bank_id)
+
+        client.ensure_bank = blocking_ensure  # type: ignore[method-assign]
+        log = Log()
+        data = await _recall_or_create_bank(client, "b1", "q", log)
+        assert data == {"results": []}
+        await asyncio.wait_for(entered.wait(), timeout=0.1)
+
+        tasks = [task for task in recall_module._BACKGROUND_TASKS if not task.done()]
+        assert len(tasks) == 1
+        assert not tasks[0].done()
+
+        release.set()
+        await tasks[0]
+        await asyncio.sleep(0)
+        assert tasks[0] not in recall_module._BACKGROUND_TASKS
 
     async def test_uses_low_budget(self):
         # 服务端默认 mid 会稳定跑满超时，这里钉死成 low。

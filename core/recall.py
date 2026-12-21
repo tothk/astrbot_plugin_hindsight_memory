@@ -44,6 +44,12 @@ _REQUEST_TIMEOUT = 2.5
 # 后台建库的超时。它不占用户的时间，可以放宽，但也不能真的挂着不结束。
 _ENSURE_BANK_TIMEOUT = 5.0
 
+# 后台建库任务的强引用集合。
+#
+# asyncio 只对 Task 持有弱引用，不保存引用时任务可能在 await ensure_bank
+# 期间被 GC。任务完成后由回调移除，避免集合无限增长。
+_BACKGROUND_TASKS: set[asyncio.Task] = set()
+
 # 召回深度。服务端默认是 mid（候选池 300 条、图遍历也更深），实测在
 # 一对一的陪伴场景里会稳定跑满 3 秒超时，这一轮的记忆就白丢了。
 # low 对应候选池 100 条——我们每轮最终只取 recall_memory_quantity 条（默认 10），
@@ -218,9 +224,11 @@ async def _recall_or_create_bank(
     except HindsightBankNotFoundError:
         # 库里一条记忆都没有，本轮注定召不到东西。建库是后台的事。
         try:
-            asyncio.get_running_loop().create_task(
+            task = asyncio.get_running_loop().create_task(
                 _ensure_bank_in_background(client, bank_id, log)
             )
+            _BACKGROUND_TASKS.add(task)
+            task.add_done_callback(_BACKGROUND_TASKS.discard)
         except RuntimeError:
             # 没有运行中的事件循环（同步上下文里被调用）：建库只能放弃，
             # 但召回本身已经拿到了确定答案，不该因此报错。
