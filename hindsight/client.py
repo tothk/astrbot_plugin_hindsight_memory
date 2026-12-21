@@ -485,7 +485,9 @@ class HindsightClient:
             timeout=timeout,
         )
 
-    async def retry_operation(self, bank_id: str, operation_id: str) -> dict:
+    async def retry_operation(
+        self, bank_id: str, operation_id: str, *, timeout: float | None = None
+    ) -> dict:
         """让服务端重新执行一个失败的操作。
 
         这是「失败后首选的重试方式」：服务端用它已经收到的原文重跑抽取，
@@ -495,6 +497,9 @@ class HindsightClient:
         Args:
             bank_id: 记忆库标识。
             operation_id: 操作标识。
+            timeout: 单次请求的超时秒数。省略则用全局默认值。对账会连续
+                重试多个失败批次，恢复期 retry 接口不可达时不能每条都等满
+                默认超时，所以调用方通常会传一个更短的值。
 
         Returns:
             服务端原始响应（``success`` / ``message`` / ``operation_id``）。
@@ -509,6 +514,7 @@ class HindsightClient:
         return await self._post(
             f"/v1/default/banks/{_quote_bank(bank_id)}/operations/{quote(wanted, safe='')}/retry",
             {},
+            timeout=timeout,
         )
 
     async def aclose(self) -> None:
@@ -535,9 +541,11 @@ class HindsightClient:
             headers["Authorization"] = f"Bearer {self._token}"
         return headers
 
-    async def _post(self, path: str, payload: dict) -> dict:
+    async def _post(
+        self, path: str, payload: dict, *, timeout: float | None = None
+    ) -> dict:
         """发一个 POST 并解析响应。"""
-        return await self._request("POST", path, json=payload)
+        return await self._request("POST", path, json=payload, timeout=timeout)
 
     async def _get(self, path: str, **kwargs) -> dict:
         """发一个 GET 并解析响应。"""

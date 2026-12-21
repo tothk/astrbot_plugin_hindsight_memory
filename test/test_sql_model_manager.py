@@ -410,7 +410,7 @@ class TestCrashRecovery:
                     return {"status": "completed"}
                 raise HindsightOperationNotFoundError("查无此操作")
 
-            async def retry_operation(self, bank_id, operation_id):
+            async def retry_operation(self, bank_id, operation_id, *, timeout=None):
                 raise AssertionError("操作不存在，retry 无从谈起")
 
         sql.insert_raw(make_raw(text="崩前的记录"))

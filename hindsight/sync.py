@@ -63,6 +63,15 @@ _DEFAULT_PENDING_LIMIT = 1000
 # /hindsight_sync 会一直等下去。
 _RECONCILE_TIMEOUT = 10.0
 
+# 对账时单次 retry 请求的超时秒数。
+#
+# retry 只是让服务端重新排队执行，属于短请求；但客户端默认超时是 30 秒
+# （留给 retain 的）。查询接口正常、retry 接口不可达时，不能每个失败批次
+# 都等满 30 秒——一轮对账有 100 个失败批次就会拖成 50 分钟，期间
+# ``_sync_lock`` 一直被占着。与状态查询保持同一量级，遇到连接类错误则由
+# ``reconcile()`` 提前结束本轮。
+_RETRY_TIMEOUT = 10.0
+
 
 def _sanitize_speaker(name: str) -> str:
     """把平台给的名字洗成可以安全拼进 ``Name (time): text`` 的形式。
@@ -555,6 +564,13 @@ class HindsightSync:
                         record, status=str(data.get("error_message") or status),
                         retried=retried, released=released,
                     )
+                except HindsightConnectionError as exc:
+                    # retry 接口不可达与查询接口不可达同理：后面每条都会
+                    # 以同样的方式超时，提前结束这一轮，下一轮再来。
+                    self._log.warning(
+                        f"对账中断，重试接口不可达（{operation_id}）：{exc}"
+                    )
+                    break
                 except Exception as exc:
                     self._log.error(f"处理失败批次出错（{operation_id}）：{exc}")
                 continue
@@ -598,10 +614,29 @@ class HindsightSync:
             return retried, released
 
         try:
-            await self._client.retry_operation(self._bank_id, operation_id)
+            await self._client.retry_operation(
+                self._bank_id, operation_id, timeout=_RETRY_TIMEOUT
+            )
         except HindsightOperationNotFoundError:
             released += await self._release(operation_id, "重试时发现操作已不存在")
             return retried, released
+        except HindsightConnectionError as exc:
+            # 连接类错误说明服务端整体不可达：先按原逻辑写回 failed 和本次
+            # attempts，再向上抛出，由 reconcile() 提前结束本轮对账，避免
+            # 后续每个失败批次都再等一次超时。
+            try:
+                await asyncio.to_thread(
+                    self._store.resolve_operation,
+                    operation_id,
+                    status="failed",
+                    error=f"{status} / 重试失败：{exc}",
+                    attempts=attempts,
+                )
+            except Exception as store_exc:
+                self._log.error(
+                    f"标记批次重试失败状态出错（{operation_id}）：{store_exc}"
+                )
+            raise
         except HindsightError as exc:
             # 连 retry 请求都发不出去（服务挂了），保持 failed，下一轮再试。
             self._log.warning(f"重新排队失败（{operation_id}）：{exc}")

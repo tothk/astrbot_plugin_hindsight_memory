@@ -348,6 +348,21 @@ class TestOperations:
         assert rec.last.method == "POST"
         assert rec.last.url.path == "/v1/default/banks/b1/operations/op-1/retry"
 
+    async def test_retry_operation_passes_timeout(self):
+        rec = Recorder({"/retry": httpx.Response(200, json={"success": True})})
+        client = make_client(rec)
+        captured: dict = {}
+        original = client._request
+
+        async def spy(method, path, **kwargs):
+            captured.update(kwargs)
+            return await original(method, path, **kwargs)
+
+        client._request = spy  # type: ignore[method-assign]
+        await client.retry_operation("b1", "op-1", timeout=2.5)
+
+        assert captured["timeout"] == 2.5
+
     async def test_operation_404_is_distinguished_from_bank_404(self):
         """操作不存在与库不存在都是 404，但补救办法完全不同。"""
         rec = Recorder({"/operations/gone": httpx.Response(404, json={"detail": "not found"})})
