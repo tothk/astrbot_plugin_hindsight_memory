@@ -131,6 +131,8 @@ class MemoryService:
         )
         self._daily = parse_daily_time(self._config.daily_time)
         self._task: asyncio.Task | None = None
+        # 启动后台任务：确认记忆库存在并补投一轮。见 start()。
+        self._startup_task: asyncio.Task | None = None
         # 自上次投递以来新落库的正文总字数。攒够 batch_chars 就提前投一次，
         # 免得所有记录都要等每日定时才离开本地库。
         self._pending_chars = 0
@@ -147,19 +149,12 @@ class MemoryService:
         self._sync_lock = asyncio.Lock()
 
     async def start(self) -> None:
-        """确认记忆库存在，补一轮同步，然后启动每日补投与周期对账。"""
+        """启动每日补投与周期对账，并把建库确认和启动补投放到后台。"""
         if self._task is not None:
             return
-        # 先确认库存在再起任务：写入与召回共用同一个库，库不存在时召回会
-        # 兜底建库，但那是「每轮对话前先召回」这条正常路径；召回超时或服务
-        # 短暂不可达时这一轮不会建库，紧接着的首次投递就可能撞上库缺失。
-        # 放在这里是一次性、幂等的，不占任何请求路径。
-        await self._ensure_bank()
-        # 启动后立刻补一轮完整同步。停机期间服务端可能已经跑完了在途批次，
-        # 而本地还是「已入队」——这段漂移只有对账能消除。不在这里补的话，
-        # 最近一次结论要等到下一个 00:05（甚至更晚），中间用户会发现 AI
-        # 「记不住刚才说的话」。
-        await self.sync_once(trigger="启动补投")
+        # 建库确认与启动补投都要访问远端，不能在这里 await：Hindsight 未启动时
+        # 最坏会阻塞插件加载约 45 秒。放到后台任务里，异常由任务自己记日志。
+        self._startup_task = asyncio.create_task(self._startup_sync())
         self._task = asyncio.create_task(self._daily_loop())
         self._reconcile_task = asyncio.create_task(self._reconcile_loop())
         # 把两个称呼也打出来：它们会写进 Hindsight 的对话文本，配错了只有从
@@ -172,6 +167,27 @@ class MemoryService:
             f"称呼：用户={user_name} / AI={bot_name}"
             f"{'（已配置 Token）' if self._client.token_present else '（未配置 Token）'}"
         )
+
+    async def _startup_sync(self) -> None:
+        """后台确认记忆库存在并补投一轮，异常只记日志。
+
+        顺序不能反：先确认库存在再补投，否则首批可能撞上库缺失。
+        """
+        try:
+            # 写入与召回共用同一个库，库不存在时召回会兜底建库，但那是
+            # 「每轮对话前先召回」这条正常路径；召回超时或服务短暂不可达时
+            # 这一轮不会建库，紧接着的首次投递就可能撞上库缺失。放在这里是
+            # 一次性、幂等的，不占任何请求路径。
+            await self._ensure_bank()
+            # 启动后立刻补一轮完整同步。停机期间服务端可能已经跑完了在途
+            # 批次，而本地还是「已入队」——这段漂移只有对账能消除。不在这里
+            # 补的话，最近一次结论要等到下一个 00:05（甚至更晚），中间用户
+            # 会发现 AI「记不住刚才说的话」。
+            await self.sync_once(trigger="启动补投")
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            self._log.error(f"启动补投异常: {e}")
 
     async def _ensure_bank(self) -> bool:
         """确认记忆库存在，不存在就按默认配置建一个。
@@ -209,6 +225,7 @@ class MemoryService:
         既没人处理、也掩盖了真正的原因。
         """
         for name, attr in (
+            ("启动补投任务", "_startup_task"),
             ("后台投递任务", "_sync_task"),
             ("周期对账任务", "_reconcile_task"),
             ("每日补投任务", "_task"),
