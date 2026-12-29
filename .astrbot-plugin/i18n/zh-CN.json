@@ -1,0 +1,94 @@
+{
+  "views": {
+    "memory-console": {
+      "title": "记忆控制台",
+      "description": "查看 Hindsight 连接、各 AI 的记录与同步情况",
+      "eyebrow": "Hindsight Memory",
+      "heading": "记忆控制台",
+      "subtitle": "查看本地对话记录、各 AI 的记忆规模与 Hindsight 同步状态。",
+      "refresh": "刷新",
+      "refreshing": "刷新中…",
+      "sync": "立即同步",
+      "syncing": "同步中…",
+      "health": {
+        "title": "Hindsight 连接",
+        "unknown": "未检测",
+        "ok": "正常",
+        "error": "不可达",
+        "loading": "检测中",
+        "test": "测试连接",
+        "testing": "测试中…",
+        "summary_ok": "记忆服务响应正常",
+        "summary_error": "记忆服务当前不可达，请检查地址与网络",
+        "latency": "延迟 {ms} ms"
+      },
+      "bank": {
+        "title": "当前记忆库",
+        "token_on": "Token 已配置",
+        "token_off": "未配置 Token",
+        "batch": "单批字符上限",
+        "recall_quantity": "召回条数上限",
+        "recall_tokens": "召回 token 预算",
+        "daily": "每日补投"
+      },
+      "records": {
+        "title": "本地记录",
+        "unit": "条对话",
+        "pending": "待投递",
+        "enqueued": "已入队",
+        "done": "已确认"
+      },
+      "operations": {
+        "title": "在途同步批次",
+        "pending_label": "等待确认的批次",
+        "copy": "服务端处理中 {pending} 批 · 失败待重试 {failed} 批",
+        "hint": "批次入队后由周期对账确认完成，失败会先自动 retry。"
+      },
+      "personas": {
+        "title": "AI 记忆分区",
+        "subtitle": "按人格 ID 统计本地记录；每个 AI 的对话不会混在同一栏里。",
+        "count": "{count} 个 AI",
+        "empty": "还没有任何 AI 的对话记录。",
+        "records_unit": "条记录",
+        "unknown": "未识别人格"
+      },
+      "recent": {
+        "title": "最近记录",
+        "subtitle": "展示最近写入的原始对话，内容过长时会截断。",
+        "filter_persona": "AI",
+        "filter_status": "投递状态",
+        "all_personas": "全部 AI",
+        "all_status": "全部状态",
+        "status_pending": "待投递",
+        "status_enqueued": "已入队",
+        "status_done": "已确认"
+      },
+      "table": {
+        "time": "时间",
+        "ai": "AI",
+        "role": "角色",
+        "speaker": "说话人",
+        "content": "内容",
+        "status": "状态",
+        "role_user": "用户",
+        "role_llm": "AI"
+      },
+      "pagination": {
+        "summary": "第 {page} / {pages} 页 · 共 {total} 条",
+        "prev": "上一页",
+        "next": "下一页",
+        "loading": "载入中…",
+        "empty": "没有符合条件的记录。"
+      },
+      "generated": "数据生成于 {time}",
+      "notice": {
+        "sync_success": "已提交 {flushed}/{messages} 条，{batches} 批，{documents} 个文档。",
+        "sync_no_pending": "没有待提交的记录，本地记录已经全部同步。",
+        "sync_failure": "同步失败：{error}",
+        "load_failed": "加载控制台数据失败，请稍后重试。",
+        "health_failed": "连接测试失败，请稍后重试。",
+        "close": "关闭提示"
+      }
+    }
+  }
+}

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Sequence
 
-from sqlalchemy import Engine, event, func, update
+from sqlalchemy import Engine, desc, event, func, update
 from sqlalchemy.exc import IntegrityError
 # select 必须用 sqlmodel 的：它返回 SelectOfScalar，Session.exec 才会自动
 # 调 .scalars() 取出模型对象。用 sqlalchemy.select 的话 exec 返回的是 Row，
@@ -466,6 +466,88 @@ class SqlModelManager:
         statement = select(RawMessage.flushed, func.count()).group_by(RawMessage.flushed)
         with Session(self._engine) as session:
             return {int(state): int(count) for state, count in session.exec(statement)}
+
+    def counts_by_persona_and_status(self) -> list[tuple[str, int, int]]:
+        """按人格与投递状态统计记录数。
+
+        Returns:
+            形如 ``[(persona_id, flushed, count), ...]`` 的列表，只包含存在
+            记录的分组。
+        """
+        statement = select(
+            RawMessage.persona_id, RawMessage.flushed, func.count()
+        ).group_by(RawMessage.persona_id, RawMessage.flushed)
+        with Session(self._engine) as session:
+            return [
+                (str(persona_id or ""), int(status), int(count))
+                for persona_id, status, count in session.exec(statement)
+            ]
+
+    def count_operations_by_status(self) -> dict[str, int]:
+        """按状态统计尚未完结的同步批次。
+
+        Returns:
+            形如 ``{"pending": 2, "failed": 1}`` 的字典。
+        """
+        statement = select(SyncOperation.status, func.count()).group_by(
+            SyncOperation.status
+        )
+        with Session(self._engine) as session:
+            return {
+                str(status or ""): int(count)
+                for status, count in session.exec(statement)
+            }
+
+    def count_messages(
+        self,
+        *,
+        persona_id: str | None = None,
+        status: int | None = None,
+    ) -> int:
+        """统计符合条件的记录数，供控制台分页使用。
+
+        Args:
+            persona_id: 仅统计该人格；None 表示不筛选。
+            status: 仅统计该投递状态；None 表示不筛选。
+
+        Returns:
+            符合条件的记录数。
+        """
+        statement = select(func.count()).select_from(RawMessage)
+        if persona_id is not None:
+            statement = statement.where(RawMessage.persona_id == persona_id)
+        if status is not None:
+            statement = statement.where(RawMessage.flushed == status)
+        with Session(self._engine) as session:
+            return int(session.exec(statement).one())
+
+    def list_recent_messages(
+        self,
+        *,
+        limit: int = 20,
+        offset: int = 0,
+        persona_id: str | None = None,
+        status: int | None = None,
+    ) -> list[RawMessage]:
+        """按 id 倒序分页读取最近记录。
+
+        Args:
+            limit: 本次最多读取多少条。
+            offset: 跳过多少条，用于分页。
+            persona_id: 仅读取该人格；None 表示不筛选。
+            status: 仅读取该投递状态；None 表示不筛选。
+
+        Returns:
+            按 id 倒序排列的记录。
+        """
+        statement = select(RawMessage)
+        if persona_id is not None:
+            statement = statement.where(RawMessage.persona_id == persona_id)
+        if status is not None:
+            statement = statement.where(RawMessage.flushed == status)
+        statement = statement.order_by(desc(RawMessage.id)).offset(offset).limit(limit)
+        with Session(self._engine) as session:
+            return list(session.exec(statement))
 
     def close(self) -> None:
         """关闭连接池，触发 WAL checkpoint。"""

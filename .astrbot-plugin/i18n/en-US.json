@@ -1,0 +1,94 @@
+{
+  "views": {
+    "memory-console": {
+      "title": "Memory Console",
+      "description": "Inspect Hindsight connectivity, AI memory usage, and sync status.",
+      "eyebrow": "Hindsight Memory",
+      "heading": "Memory Console",
+      "subtitle": "Review local conversations, per-AI memory volume, and Hindsight sync state.",
+      "refresh": "Refresh",
+      "refreshing": "Refreshing…",
+      "sync": "Sync now",
+      "syncing": "Syncing…",
+      "health": {
+        "title": "Hindsight connection",
+        "unknown": "Not checked",
+        "ok": "Healthy",
+        "error": "Unreachable",
+        "loading": "Checking",
+        "test": "Test connection",
+        "testing": "Testing…",
+        "summary_ok": "Memory service is responding normally",
+        "summary_error": "Memory service is unreachable; check the address and network",
+        "latency": "{ms} ms latency"
+      },
+      "bank": {
+        "title": "Active memory bank",
+        "token_on": "Token configured",
+        "token_off": "No token",
+        "batch": "Batch char limit",
+        "recall_quantity": "Recall item cap",
+        "recall_tokens": "Recall token budget",
+        "daily": "Daily catch-up"
+      },
+      "records": {
+        "title": "Local records",
+        "unit": "conversations",
+        "pending": "Pending",
+        "enqueued": "Enqueued",
+        "done": "Confirmed"
+      },
+      "operations": {
+        "title": "In-flight sync batches",
+        "pending_label": "Batches awaiting confirmation",
+        "copy": "{pending} pending · {failed} failed awaiting retry",
+        "hint": "Queued batches are confirmed by periodic reconciliation; failures are retried automatically first."
+      },
+      "personas": {
+        "title": "AI memory partitions",
+        "subtitle": "Local records grouped by persona ID so each AI remains in its own column.",
+        "count": "{count} AIs",
+        "empty": "No conversations recorded for any AI yet.",
+        "records_unit": "records",
+        "unknown": "Unidentified persona"
+      },
+      "recent": {
+        "title": "Recent records",
+        "subtitle": "The newest raw conversations; long messages are truncated.",
+        "filter_persona": "AI",
+        "filter_status": "Delivery status",
+        "all_personas": "All AIs",
+        "all_status": "All statuses",
+        "status_pending": "Pending",
+        "status_enqueued": "Enqueued",
+        "status_done": "Confirmed"
+      },
+      "table": {
+        "time": "Time",
+        "ai": "AI",
+        "role": "Role",
+        "speaker": "Speaker",
+        "content": "Content",
+        "status": "Status",
+        "role_user": "User",
+        "role_llm": "AI"
+      },
+      "pagination": {
+        "summary": "Page {page} / {pages} · {total} records",
+        "prev": "Previous",
+        "next": "Next",
+        "loading": "Loading…",
+        "empty": "No records match the current filters."
+      },
+      "generated": "Data generated at {time}",
+      "notice": {
+        "sync_success": "Submitted {flushed}/{messages} records in {batches} batches and {documents} documents.",
+        "sync_no_pending": "Nothing pending; all local records are synced.",
+        "sync_failure": "Sync failed: {error}",
+        "load_failed": "Failed to load console data. Please try again.",
+        "health_failed": "Connection test failed. Please try again.",
+        "close": "Dismiss notice"
+      }
+    }
+  }
+}

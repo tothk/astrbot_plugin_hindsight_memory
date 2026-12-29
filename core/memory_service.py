@@ -148,6 +148,16 @@ class MemoryService:
         # 同一段对话就在文档末尾被 append 了两遍。只挡后台任务挡不住另外两路。
         self._sync_lock = asyncio.Lock()
 
+    @property
+    def config(self) -> HindsightConfig:
+        """返回解析后的只读配置，供控制台等只读消费者使用。"""
+        return self._config
+
+    @property
+    def client(self) -> HindsightClient:
+        """返回插件共享的 Hindsight 客户端。"""
+        return self._client
+
     async def start(self) -> None:
         """启动每日补投与周期对账，并把建库确认和启动补投放到后台。"""
         if self._task is not None:

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>记忆控制台</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="hero">
+        <div class="hero-main">
+          <div class="hero-icon">
+            <img src="./icon.svg" alt="" />
+          </div>
+          <div>
+            <p class="eyebrow" id="hero-eyebrow">Hindsight Memory</p>
+            <h1 id="hero-title">记忆控制台</h1>
+            <p class="hero-subtitle" id="hero-subtitle"></p>
+          </div>
+        </div>
+        <div class="hero-actions">
+          <button class="btn btn-ghost" id="refresh-btn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
+            </svg>
+            <span id="refresh-label">刷新</span>
+          </button>
+          <button class="btn btn-primary" id="sync-btn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16" />
+            </svg>
+            <span id="sync-label">立即同步</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="notice" id="notice" role="status" hidden>
+        <span id="notice-text"></span>
+        <button id="notice-close" type="button" aria-label="Close">×</button>
+      </div>
+
+      <section class="stats-grid">
+        <article class="card health-card">
+          <div class="card-head">
+            <h2 id="health-title"></h2>
+            <span class="pill" id="health-pill">—</span>
+          </div>
+          <p class="metric-copy" id="health-summary">—</p>
+          <div class="inline-actions">
+            <button class="btn btn-small" id="health-btn" type="button">
+              <span id="health-label"></span>
+            </button>
+            <span class="hint" id="health-latency"></span>
+          </div>
+        </article>
+
+        <article class="card bank-card">
+          <div class="card-head">
+            <h2 id="bank-title"></h2>
+            <span class="pill pill-neutral" id="token-state">—</span>
+          </div>
+          <code class="bank-id" id="bank-id">—</code>
+          <dl class="setting-list">
+            <div>
+              <dt id="batch-label"></dt>
+              <dd id="batch-chars">—</dd>
+            </div>
+            <div>
+              <dt id="recall-label"></dt>
+              <dd id="recall-quantity">—</dd>
+            </div>
+            <div>
+              <dt id="tokens-label"></dt>
+              <dd id="recall-tokens">—</dd>
+            </div>
+            <div>
+              <dt id="daily-label"></dt>
+              <dd id="daily-time">—</dd>
+            </div>
+          </dl>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h2 id="records-title"></h2>
+          </div>
+          <p class="metric" id="records-total">—</p>
+          <div class="status-breakdown">
+            <span class="status-chip status-pending">
+              <i></i><span id="records-pending-label"></span>
+              <b id="records-pending">—</b>
+            </span>
+            <span class="status-chip status-enqueued">
+              <i></i><span id="records-enqueued-label"></span>
+              <b id="records-enqueued">—</b>
+            </span>
+            <span class="status-chip status-done">
+              <i></i><span id="records-done-label"></span>
+              <b id="records-done">—</b>
+            </span>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h2 id="operations-title"></h2>
+          </div>
+          <p class="metric" id="operations-pending">—</p>
+          <p class="metric-copy" id="operations-copy"></p>
+          <p class="hint" id="operations-hint"></p>
+        </article>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 id="personas-title"></h2>
+            <p class="panel-subtitle" id="personas-subtitle"></p>
+          </div>
+          <span class="pill pill-neutral" id="personas-count">—</span>
+        </div>
+        <div class="personas-grid" id="personas-list"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head records-head">
+          <div>
+            <h2 id="recent-title"></h2>
+            <p class="panel-subtitle" id="recent-subtitle"></p>
+          </div>
+          <div class="filters">
+            <label class="filter">
+              <span id="filter-persona-label"></span>
+              <select id="filter-persona"></select>
+            </label>
+            <label class="filter">
+              <span id="filter-status-label"></span>
+              <select id="filter-status"></select>
+            </label>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th id="col-time"></th>
+                <th id="col-ai"></th>
+                <th id="col-role"></th>
+                <th id="col-speaker"></th>
+                <th id="col-content"></th>
+                <th id="col-status"></th>
+              </tr>
+            </thead>
+            <tbody id="records-body"></tbody>
+          </table>
+        </div>
+
+        <div class="pagination">
+          <span class="pages-summary" id="pagination-summary">—</span>
+          <div class="page-buttons">
+            <button class="btn btn-small" id="prev-btn" type="button"></button>
+            <button class="btn btn-small" id="next-btn" type="button"></button>
+          </div>
+        </div>
+      </section>
+
+      <footer class="page-footer">
+        <span id="generated-at"></span>
+      </footer>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

@@ -18,12 +18,14 @@ except ImportError:
     from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
 
 from .config.plugin_paths import PluginPaths
-from .db.models.sql_model_manager import SqlModelManager
 from .core.capture import MessageCapture, bot_display_name
+from .core.console import MemoryConsole
 from .core.memory_service import MemoryService, format_sync_result
 from .core.persona import persona_from_conversation
 from .core.recall import prune_previous_memories
 from .core.recorder import Recorder, build_raw_message, resolve_bot_id
+from .core.web_console import ConsoleWebAPI
+from .db.models.sql_model_manager import SqlModelManager
 from .hindsight.plugin_config import HindsightConfig
 
 
@@ -93,10 +95,29 @@ class HindsightMemory(Star):
         # 先建记忆服务，再建 Recorder：Recorder 需要把「又存了一条」的事件
         # 报给它，攒够字数才能提前投递。两者之间只有这一条单向依赖。
         self._memory = MemoryService(self._hindsight, self._sql, self.logger)
+        self._console = MemoryConsole(
+            self._memory,
+            self._sql,
+            persona_name_resolver=self._resolve_persona_name,
+        )
+        ConsoleWebAPI(self._console, self.logger).register(self.context)
         self._recorder = Recorder(self._sql, self.logger, self._memory.note_saved)
         self._capture = MessageCapture(
             self.context, self._recorder, self._notify_save_failed, self.logger
         )
+
+    def _resolve_persona_name(self, persona_id: str) -> str:
+        """解析控制台展示用的人格名。
+
+        Args:
+            persona_id: 数据库记录的人格标识。
+
+        Returns:
+            人格显示名；空人格返回空串，由控制台回退为「未识别」。
+        """
+        if not persona_id:
+            return ""
+        return bot_display_name(self.context, persona_id)
 
     async def initialize(self):
         """可选择实现异步的插件初始化方法，当实例化该插件类之后会自动调用该方法。"""
@@ -356,4 +377,3 @@ class HindsightMemory(Star):
                 f"另外 {result.duplicates} 条与已有记录重复，未重复写入。"
             )
         return f"已将 {outcome.flushed} 条对话写入长期记忆。"
-

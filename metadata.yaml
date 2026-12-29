@@ -9,3 +9,9 @@ support_platforms:
   - qq_official_webhook
   - aiocqhttp
 astrbot_version: ">=4.29.3,<5"
+views:
+  - name: memory-console
+    target: plugin_page
+    title: 记忆控制台
+    description: 查看 Hindsight 连接、各 AI 的记录与同步情况
+    icon: views/memory-console/icon.svg
