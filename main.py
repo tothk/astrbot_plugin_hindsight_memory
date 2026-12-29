@@ -72,11 +72,13 @@ _TOOL_USE_HINT = (
 # 插件元数据由 metadata.yaml 提供。AstrBot 3.5.19+ 会自动识别继承 Star 的插件类，
 # 已废弃的 @register 装饰器不再使用，避免宿主未来移除它时插件无法加载。
 class HindsightMemory(Star):
-    def __init__(self, context: Context):
+    def __init__(self, context: Context, config: dict | None = None):
         """初始化插件。
 
         Args:
             context: AstrBot 注入的上下文。
+            config: AstrBot 按旧配置 schema 注入的兼容配置。仅用于让宿主正常
+                加载插件；实际设置一律来自插件自定义 config.json。
         """
         super().__init__(context)
 
@@ -302,9 +304,7 @@ class HindsightMemory(Star):
         return memory
 
     @filter.llm_tool()
-    async def proactive_retain(
-        self, event: AstrMessageEvent, query: list[str]
-    ) -> str:
+    async def proactive_retain(self, event: AstrMessageEvent, query: list[str]) -> str:
         """把你自己说的话或判断写入长期记忆。
 
         这个工具记的是**你的第一人称内容**——你的承诺、结论、决定，不是用户

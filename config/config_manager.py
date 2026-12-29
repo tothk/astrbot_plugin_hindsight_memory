@@ -7,7 +7,9 @@
 2. 两者都不存在时使用默认值并生成自定义文件。
 
 自定义文件已存在时永远以它为准，不再读取旧 AstrBot 配置。旧版自定义配置的
-``hindsight_api_key`` 键会在读取时映射为 ``hindsight_token``。
+``hindsight_api_key`` 键会在读取时映射为 ``hindsight_token``。旧 AstrBot 配置
+迁移完成后会原地替换成保留完整 schema 结构的停用提示：所有旧字段隐藏并
+恢复默认值，只有 ``migration_notice`` 字段可见，引导用户改用 WebUI 的设置面板。
 """
 
 from __future__ import annotations
@@ -23,6 +25,13 @@ from ..hindsight.plugin_config import HindsightConfig, clean_nickname
 from .plugin_paths import PluginPaths
 
 _DAILY_TIME_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+
+# 旧 AstrBot 配置文件迁移后留下的提示内容。
+LEGACY_CONFIG_NOTICE_KEY = "migration_notice"
+LEGACY_CONFIG_NOTICE = (
+    "旧配置已迁移到插件自定义配置文件，此文件不再生效。"
+    "请前往 AstrBot WebUI → 插件 → Hindsight 记忆储存 → 记忆控制台 → 设置 修改配置。"
+)
 
 # 表单可提交的键。token 单独处理：留空表示保持原值，clear_token 才清空。
 _ALLOWED_FIELDS = {
@@ -85,6 +94,37 @@ def _require_text(value: object, label: str) -> str:
     return text
 
 
+def _legacy_notice_payload() -> dict:
+    """返回符合旧 schema 的停用配置对象。
+
+    隐藏字段保留 schema 要求的全部键并使用默认值；AstrBot 仍会按旧 schema
+    正常渲染这个文件，只显示迁移提示字段。
+    """
+    return {
+        LEGACY_CONFIG_NOTICE_KEY: LEGACY_CONFIG_NOTICE,
+        **HindsightConfig().to_mapping(),
+    }
+
+
+def _is_legacy_notice(raw: Mapping) -> bool:
+    """判断旧配置文件是否已经被替换成迁移提示。"""
+    return dict(raw) == _legacy_notice_payload()
+
+
+def _write_json_atomic(target: Path, payload: dict) -> None:
+    """把 JSON 对象原子写入目标文件。"""
+    fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump(payload, file, ensure_ascii=False, indent=2)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(tmp_name, target)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
 class ConfigManager:
     """自定义 config.json 的加载、迁移、表单更新与原子落盘。
 
@@ -116,6 +156,7 @@ class ConfigManager:
             self._log_write_result(source)
         elif self._log is not None:
             self._log.info(f"已加载自定义配置文件: {self.config_file}")
+        self._retire_legacy_config()
 
     @property
     def config(self) -> HindsightConfig:
@@ -159,9 +200,11 @@ class ConfigManager:
 
         raw = None
         if self._legacy_config_path is not None and self._legacy_config_path.exists():
-            raw = self._read_mapping(self._legacy_config_path)
-            if raw is not None:
-                config = HindsightConfig.from_mapping(_normalize_legacy_keys(raw))
+            legacy_raw = self._read_mapping(self._legacy_config_path)
+            if legacy_raw is not None and not _is_legacy_notice(legacy_raw):
+                config = HindsightConfig.from_mapping(
+                    _normalize_legacy_keys(legacy_raw)
+                )
                 return config, True, "migrated"
         return HindsightConfig.from_mapping(raw), True, "defaults"
 
@@ -182,19 +225,32 @@ class ConfigManager:
 
     def save(self) -> None:
         """把当前配置原子写入自定义配置文件。"""
-        payload = self._config.to_mapping()
-        target = self.config_file
+        _write_json_atomic(self.config_file, self._config.to_mapping())
 
-        fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), suffix=".tmp")
+    def _retire_legacy_config(self) -> None:
+        """把旧 AstrBot 配置文件替换成引导用户使用 WebUI 的提示。
+
+        自定义配置是唯一来源；旧文件即使还存在也不再读取。替换失败只记日志，
+        不影响插件启动和已保存的自定义配置。
+        """
+        legacy = self._legacy_config_path
+        if (
+            legacy is None
+            or not legacy.exists()
+            or legacy.resolve(strict=False) == self.config_file.resolve(strict=False)
+        ):
+            return
+
+        raw = self._read_mapping(legacy)
+        if raw is not None and _is_legacy_notice(raw):
+            return
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as file:
-                json.dump(payload, file, ensure_ascii=False, indent=2)
-                file.flush()
-                os.fsync(file.fileno())
-            os.replace(tmp_name, target)
-        except BaseException:
-            Path(tmp_name).unlink(missing_ok=True)
-            raise
+            _write_json_atomic(legacy, _legacy_notice_payload())
+        except OSError as exc:
+            self._warn(f"无法将旧配置文件替换为停用提示：{legacy} ({exc})")
+            return
+        if self._log is not None:
+            self._log.info(f"旧 AstrBot 插件配置已停用并替换为提示：{legacy}")
 
     def update(self, **changes: object) -> None:
         """合并配置项、重新解析并立即保存。

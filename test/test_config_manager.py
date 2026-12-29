@@ -1,9 +1,14 @@
 """自定义配置文件的首次迁移、加载、更新与校验测试。"""
 
 import json
+from pathlib import Path
 
 import pytest
-from astrbot_plugin_hindsight_memory.config.config_manager import ConfigManager
+from astrbot_plugin_hindsight_memory.config.config_manager import (
+    LEGACY_CONFIG_NOTICE,
+    LEGACY_CONFIG_NOTICE_KEY,
+    ConfigManager,
+)
 from astrbot_plugin_hindsight_memory.config.plugin_paths import PluginPaths
 from astrbot_plugin_hindsight_memory.hindsight.plugin_config import HindsightConfig
 from conftest import ListLog
@@ -16,6 +21,13 @@ def make_paths(workdir):
 def write_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def legacy_notice():
+    return {
+        LEGACY_CONFIG_NOTICE_KEY: LEGACY_CONFIG_NOTICE,
+        **HindsightConfig().to_mapping(),
+    }
 
 
 def test_first_start_migrates_legacy_astrbot_config(workdir, log: ListLog):
@@ -52,6 +64,7 @@ def test_first_start_migrates_legacy_astrbot_config(workdir, log: ListLog):
     assert json.loads(paths.config_file.read_text(encoding="utf-8")) == (
         manager.config.to_mapping()
     )
+    assert json.loads(legacy.read_text(encoding="utf-8")) == legacy_notice()
     assert any("迁移到自定义配置" in msg for msg in log.text_of("info"))
 
 
@@ -77,6 +90,53 @@ def test_existing_custom_config_wins_and_normalizes_legacy_key(workdir):
     saved = json.loads(paths.config_file.read_text(encoding="utf-8"))
     assert saved["hindsight_token"] == "old-token"
     assert "hindsight_api_key" not in saved
+    assert json.loads(legacy.read_text(encoding="utf-8")) == legacy_notice()
+
+
+def test_legacy_notice_file_is_not_treated_as_config(workdir):
+    paths = make_paths(workdir)
+    legacy = workdir / "astrbot_config.json"
+    write_json(legacy, legacy_notice())
+
+    manager = ConfigManager(paths, legacy_config_path=legacy)
+
+    assert manager.config == HindsightConfig()
+    assert json.loads(legacy.read_text(encoding="utf-8")) == legacy_notice()
+
+
+def test_legacy_config_with_notice_added_by_schema_still_migrates(workdir):
+    paths = make_paths(workdir)
+    legacy = workdir / "astrbot_config.json"
+    write_json(
+        legacy,
+        {
+            **legacy_notice(),
+            "hindsight_host": "old-host",
+        },
+    )
+
+    manager = ConfigManager(paths, legacy_config_path=legacy)
+
+    assert manager.config.host == "old-host"
+    assert (
+        json.loads(paths.config_file.read_text(encoding="utf-8"))["hindsight_host"]
+        == "old-host"
+    )
+    assert json.loads(legacy.read_text(encoding="utf-8")) == legacy_notice()
+
+
+def test_legacy_notice_matches_schema_contract():
+    schema_path = Path(__file__).resolve().parents[1] / "_conf_schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    payload = legacy_notice()
+
+    assert set(schema) == set(payload)
+    for key, item in schema.items():
+        assert payload[key] == item["default"], key
+    assert schema[LEGACY_CONFIG_NOTICE_KEY].get("invisible") is not True
+    assert schema[LEGACY_CONFIG_NOTICE_KEY]["type"] == "text"
+    for key in HindsightConfig().to_mapping():
+        assert schema[key].get("invisible") is True, key
 
 
 def test_first_start_without_legacy_creates_default_custom_config(workdir, log):
