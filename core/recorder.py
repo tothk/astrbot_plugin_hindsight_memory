@@ -6,9 +6,10 @@
 
 import asyncio
 import hashlib
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Awaitable, Callable, Protocol, Sequence
+from typing import TYPE_CHECKING, Protocol
 
 from ..db.models.models import RawMessage
 
@@ -183,13 +184,14 @@ def resolve_bot_id(self_id: str, platform_id: str) -> str:
     return self_id
 
 
-def content_hash(document_id: str, role: str, text: str) -> str:
+def content_hash(document_id: str, role: str, text: str, bank_id: str = "") -> str:
     """计算一条记录的去重指纹。
 
-    只纳入"消息本身"的属性：同一天同一会话（document_id）、说话方（role）、
-    正文（text）。时间与人格刻意排除——message_sent_time 是写入时刻，
-    重写同一事件会得到不同的秒数，纳入后去重永远不会命中；
-    persona_id 是派生值，可能为空也可能事后被修正。
+    纳入"消息本身"的属性：同一天同一会话（document_id）、说话方（role）、
+    正文（text）和记忆库（bank_id）。时间与人格刻意排除——message_sent_time
+    是写入时刻，重写同一事件会得到不同的秒数，纳入后去重永远不会命中；
+    不同 AI 属于不同记忆库，因此必须把 bank_id 纳入，避免甲 AI 说过的话
+    把乙 AI 同样的一句话判成重复。
 
     代价：同一天同一会话里两段完全相同的正文会被判为重复而丢弃。
 
@@ -197,12 +199,15 @@ def content_hash(document_id: str, role: str, text: str) -> str:
         document_id: 文档标识，含日期与会话。
         role: 说话方，"user" 或 "llm"。
         text: 消息正文。
+        bank_id: 记忆库标识；旧记录为空串时保持旧指纹不变。
 
     Returns:
         十六进制的 sha256 摘要。
     """
     # 用 \x1f（ASCII 单元分隔符）拼接，避免字段内容自身含分隔符时产生歧义。
     raw = f"{document_id}\x1f{role}\x1f{text}"
+    if bank_id:
+        raw += f"\x1f{bank_id}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -215,6 +220,10 @@ def build_raw_message(
     persona_id: str,
     now: datetime,
     sender_name: str = "",
+    ai_id: str = "",
+    platform_id: str = "",
+    bot_id: str = "",
+    bank_id: str = "",
 ) -> RawMessage:
     """把一次对话装配成待落库的记录。
 
@@ -227,6 +236,10 @@ def build_raw_message(
         now: 记录时刻，由调用方传入以便测试（测试可传固定时间断言字段值）。
         sender_name: 说话人显示名（昵称）。投递时优先用它当说话人，
             拿不到才退回 ``sender_id``。
+        ai_id: 机器人账号 + 人格组成的 AI 身份；旧记录为空串。
+        platform_id: AstrBot 平台适配器实例 ID。
+        bot_id: 机器人账号 ID。
+        bank_id: 该 AI 的记忆库 ID。
 
     Returns:
         尚未落库的 RawMessage。
@@ -245,10 +258,14 @@ def build_raw_message(
         sender_id=sender_id,
         sender_name=sender_name,
         persona_id=persona_id,
+        ai_id=ai_id,
+        platform_id=platform_id,
+        bot_id=bot_id,
+        bank_id=bank_id,
         role=role,
         raw_message=text,
         message_sent_time=local_now.isoformat(timespec="seconds"),
-        content_hash=content_hash(document_id, role, text),
+        content_hash=content_hash(document_id, role, text, bank_id),
     )
 
 
@@ -382,7 +399,9 @@ class Recorder:
             self._notify_saved(sum(len(raw.raw_message) for raw in inserted))
         return SaveResult(rows=tuple(inserted), duplicates=duplicates, ok=True)
 
-    async def save(self, raw: RawMessage, notify: Callable[[], Awaitable[None]]) -> bool:
+    async def save(
+        self, raw: RawMessage, notify: Callable[[], Awaitable[None]]
+    ) -> bool:
         """写入一条记录。
 
         Args:

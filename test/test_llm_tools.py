@@ -6,10 +6,9 @@
 这个差别在代码里只差一个 return 类型，所以用测试钉住。
 """
 
-import pytest
-
 from types import SimpleNamespace
 
+import pytest
 from astrbot_plugin_hindsight_memory import main as plugin_main
 from astrbot_plugin_hindsight_memory.core.capture import _DEFAULT_BOT_NAME
 from astrbot_plugin_hindsight_memory.core.recorder import SaveResult
@@ -28,7 +27,9 @@ class FakeLogger:
 
 
 class FakeMemory:
-    def __init__(self, memory: str = MEMORY, outcome: SyncOutcome | None = None) -> None:
+    def __init__(
+        self, memory: str = MEMORY, outcome: SyncOutcome | None = None
+    ) -> None:
         self.memory = memory
         self.queries: list[str] = []
         self.sync_calls: list[str] = []
@@ -38,11 +39,13 @@ class FakeMemory:
         )
         self.sync_error: Exception | None = None
 
-    async def recall_for(self, text: str) -> str:
+    async def recall_for(self, text: str, *, bank_id: str | None = None) -> str:
         self.queries.append(text)
         return self.memory
 
-    async def sync_once(self, *, trigger: str = "手动") -> SyncOutcome:  # pragma: no cover
+    async def sync_once(
+        self, *, trigger: str = "手动"
+    ) -> SyncOutcome:  # pragma: no cover
         raise AssertionError("主动写入不该扫全库，只投刚写的这几行")
 
     async def sync_records(self, records, *, trigger: str = "主动写入") -> SyncOutcome:
@@ -111,10 +114,23 @@ class FakeSelf:
         self._memory = memory
         self._recorder = recorder
         self.context = object()
+        self._ai_registry = FakeRegistry()
         self.logger = FakeLogger()
 
     async def _notify_save_failed(self, event) -> None:  # pragma: no cover
         raise AssertionError("保存成功时不该提示用户")
+
+
+class FakeRegistry:
+    async def ensure_for_event(self, event, persona_id):
+        return SimpleNamespace(
+            ai_id="ai-1",
+            platform_id="qq_official",
+            platform_name="QQ",
+            bot_id="bot-1",
+            persona_id=persona_id or "default",
+            bank_id="bank-ai-1",
+        )
 
 
 def make_self(memory: FakeMemory | None = None, recorder: FakeRecorder | None = None):
@@ -195,7 +211,9 @@ class TestProactiveRecall:
     async def test_returns_memory_text_for_the_model(self) -> None:
         fake = make_self()
 
-        result = await HindsightMemory.proactive_recall(fake, FakeEvent(), "她最近怎么样")
+        result = await HindsightMemory.proactive_recall(
+            fake, FakeEvent(), "她最近怎么样"
+        )
 
         assert result == MEMORY
         # 关键：必须是 str（进 prompt），不能是 MessageEventResult（直接发给用户）。

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from ..hindsight.client import HindsightError
 from ..hindsight.sync import speaker_of
+from .ai_scope import build_ai_scope
 from .memory_service import format_sync_result
 
 if TYPE_CHECKING:
@@ -75,43 +76,56 @@ class MemoryConsole:
         """把数据库里的投递状态映射为稳定的字段名。"""
         return {0: "pending", 1: "enqueued", 2: "done"}.get(status, "other")
 
+    def _profile_dict(self, profile) -> dict:
+        """Serialize an AI profile without exposing internal row IDs."""
+        return {
+            "ai_id": profile.ai_id,
+            "platform_id": profile.platform_id,
+            "platform_name": profile.platform_name or profile.platform_id,
+            "bot_id": profile.bot_id,
+            "persona_id": profile.persona_id,
+            "persona_name": self._persona_name(profile.persona_id),
+            "bank_id": profile.bank_id,
+        }
+
     async def overview(self) -> dict:
         """汇总服务配置、记录状态、同步批次与各 AI 的统计。
 
         Returns:
             可直接序列化为 JSON 的控制台总览。
         """
-        persona_rows, operation_counts = await asyncio.gather(
-            asyncio.to_thread(self._store.counts_by_persona_and_status),
+        status_rows, operation_counts, profiles = await asyncio.gather(
+            asyncio.to_thread(self._store.counts_by_ai_and_status),
             asyncio.to_thread(self._store.count_operations_by_status),
+            asyncio.to_thread(self._store.list_ai_profiles),
         )
         config = self._memory.config
         client = self._memory.client
 
-        totals = {"pending": 0, "enqueued": 0, "done": 0, "other": 0}
-        personas: dict[str, dict] = {}
-        for persona_id, status, count in persona_rows:
+        def empty_counts() -> dict:
+            return {"total": 0, "pending": 0, "enqueued": 0, "done": 0, "other": 0}
+
+        totals = empty_counts()
+        by_ai: dict[str, dict] = {}
+        for ai_id, status, count in status_rows:
             key = self._status_counts(status)
             totals[key] += count
-            bucket = personas.setdefault(
-                persona_id,
-                {
-                    "persona_id": persona_id,
-                    "persona_name": self._persona_name(persona_id),
-                    "total": 0,
-                    "pending": 0,
-                    "enqueued": 0,
-                    "done": 0,
-                    "other": 0,
-                },
-            )
+            bucket = by_ai.setdefault(ai_id, empty_counts())
             bucket[key] += count
             bucket["total"] += count
-
-        ordered_personas = sorted(
-            personas.values(),
-            key=lambda item: (-item["total"], item["persona_id"]),
+        totals["total"] = sum(
+            totals[key] for key in ("pending", "enqueued", "done", "other")
         )
+
+        ai_profiles = []
+        for profile in profiles:
+            item = self._profile_dict(profile)
+            item.update(by_ai.pop(profile.ai_id, empty_counts()))
+            ai_profiles.append(item)
+        legacy = empty_counts()
+        legacy.update(by_ai.pop("", empty_counts()))
+        legacy["bank_id"] = config.bank_id
+
         operations = {
             "pending": int(operation_counts.get("pending", 0)),
             "failed": int(operation_counts.get("failed", 0)),
@@ -125,7 +139,7 @@ class MemoryConsole:
         return {
             "server": {
                 "base_url": client.base_url,
-                "bank_id": config.bank_id,
+                "legacy_bank_id": config.bank_id,
                 "token_configured": bool(client.token_present),
             },
             "settings": {
@@ -134,15 +148,10 @@ class MemoryConsole:
                 "recall_max_tokens": config.recall_max_tokens,
                 "daily_time": config.daily_time,
             },
-            "totals": {
-                "total": sum(totals.values()),
-                "pending": totals["pending"],
-                "enqueued": totals["enqueued"],
-                "done": totals["done"],
-                "other": totals["other"],
-            },
+            "totals": totals,
             "operations": operations,
-            "personas": ordered_personas,
+            "ai_profiles": ai_profiles,
+            "legacy": legacy,
             "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         }
 
@@ -151,6 +160,7 @@ class MemoryConsole:
         *,
         page: int = 1,
         page_size: int = 20,
+        ai_id: str | None = None,
         persona_id: str | None = None,
         status: int | None = None,
     ) -> dict:
@@ -159,6 +169,7 @@ class MemoryConsole:
         Args:
             page: 从 1 开始的页码。
             page_size: 每页条数，会被夹到 1..100。
+            ai_id: 仅看该 AI；None 表示全部，空串表示旧记录。
             persona_id: 仅看该人格；None 表示全部。
             status: 仅看该投递状态；None 表示全部。
 
@@ -174,7 +185,10 @@ class MemoryConsole:
         page = max(1, int(page))
         page_size = max(1, min(100, int(page_size)))
         total = await asyncio.to_thread(
-            self._store.count_messages, persona_id=persona_id, status=status
+            self._store.count_messages,
+            ai_id=ai_id,
+            persona_id=persona_id,
+            status=status,
         )
         pages = max(1, math.ceil(total / page_size))
         page = min(page, pages)
@@ -183,6 +197,7 @@ class MemoryConsole:
             self._store.list_recent_messages,
             limit=page_size,
             offset=offset,
+            ai_id=ai_id,
             persona_id=persona_id,
             status=status,
         )
@@ -199,8 +214,12 @@ class MemoryConsole:
                     "id": row.id,
                     "record_date": row.record_date,
                     "message_sent_time": row.message_sent_time,
+                    "ai_id": row.ai_id,
+                    "platform_id": row.platform_id,
+                    "bot_id": row.bot_id,
                     "persona_id": row.persona_id,
                     "persona_name": self._persona_name(row.persona_id),
+                    "bank_id": row.bank_id,
                     "role": row.role,
                     "speaker": speaker_of(
                         row,
@@ -301,8 +320,103 @@ class MemoryConsole:
             设置表单数据；没有自定义配置管理器时返回 ``available=False``。
         """
         if self._settings is None:
-            return {"available": False, "token_configured": False, "values": {}}
-        return self._settings_snapshot(self._settings.config)
+            return {
+                "available": False,
+                "token_configured": False,
+                "values": {},
+                "legacy_bank_id": "",
+                "ai_profiles": [],
+            }
+        data = self._settings_snapshot(self._settings.config)
+        data["legacy_bank_id"] = self._settings.config.bank_id
+        data["ai_profiles"] = await self._ai_profiles_payload()
+        return data
+
+    async def _ai_profiles_payload(self) -> list[dict]:
+        """Read the editable AI-to-bank mapping list."""
+        profiles = await asyncio.to_thread(self._store.list_ai_profiles)
+        return [self._profile_dict(profile) for profile in profiles]
+
+    async def list_ai_profiles(self) -> list[dict]:
+        """Return all registered AI profiles and their current memory banks."""
+        return await self._ai_profiles_payload()
+
+    async def create_ai_profile(self, payload) -> dict:
+        """Register an AI identity and give it a UUIDv7 bank by default.
+
+        Args:
+            payload: Robot/persona identity and optional custom ``bank_id``.
+
+        Returns:
+            The newly created AI profile and bank mapping.
+
+        Raises:
+            ValueError: Missing/invalid fields, or duplicate AI/bank.
+        """
+        if not isinstance(payload, dict):
+            raise ValueError("AI 配置内容必须是对象")
+        allowed = {
+            "platform_id",
+            "platform_name",
+            "bot_id",
+            "persona_id",
+            "bank_id",
+        }
+        unknown = sorted(set(payload) - allowed)
+        if unknown:
+            raise ValueError(f"未知配置项：{', '.join(unknown)}")
+
+        def text(key: str) -> str:
+            value = payload.get(key, "")
+            if value is None:
+                return ""
+            if not isinstance(value, str):
+                raise ValueError(f"{key} 必须是文本")
+            return value.strip()
+
+        platform_id = text("platform_id")
+        bot_id = text("bot_id")
+        if not platform_id:
+            raise ValueError("平台实例 ID 不能为空")
+        if not bot_id:
+            raise ValueError("机器人 ID 不能为空")
+        scope = build_ai_scope(
+            platform_id,
+            text("platform_name"),
+            bot_id,
+            text("persona_id"),
+        )
+        profile = await asyncio.to_thread(
+            self._store.create_ai_profile,
+            scope.ai_id,
+            scope.platform_id,
+            scope.platform_name,
+            scope.bot_id,
+            scope.persona_id,
+            text("bank_id"),
+        )
+        return self._profile_dict(profile)
+
+    async def update_ai_bank(self, ai_id: str, bank_id: str) -> dict:
+        """Point an AI at a different memory bank.
+
+        Pending local rows move immediately; already synced rows stay in the
+        old bank, which is why the UI warns that history does not move.
+
+        Args:
+            ai_id: AI profile ID.
+            bank_id: New non-empty Hindsight bank ID.
+
+        Returns:
+            Updated AI profile data.
+
+        Raises:
+            ValueError: Unknown AI, empty bank, or bank already used by another AI.
+        """
+        profile = await asyncio.to_thread(
+            self._store.update_ai_bank, str(ai_id or "").strip(), str(bank_id or "")
+        )
+        return self._profile_dict(profile)
 
     async def save_settings(self, payload) -> dict:
         """校验、保存设置，并尝试在线重载插件使其立即生效。

@@ -17,8 +17,9 @@
 
 import asyncio
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol, Sequence
+from typing import Protocol
 
 from ..db.models.models import RawMessage, SyncOperation
 from .client import (
@@ -102,9 +103,7 @@ def _sanitize_speaker(name: str) -> str:
     return clean_nickname(name).replace(":", "")
 
 
-def speaker_of(
-    raw: RawMessage, *, user_name: str = "", bot_name: str = ""
-) -> str:
+def speaker_of(raw: RawMessage, *, user_name: str = "", bot_name: str = "") -> str:
     """取这条记录在对话文本里的说话人标识。
 
     三层优先级：配置的固定称呼 → 数据库记录的昵称 → ``sender_id``。
@@ -135,16 +134,22 @@ def speaker_of(
     Returns:
         说话人标识；配置与昵称都为空时退回 ``sender_id``（同样已归一化）。
     """
-    override = user_name if raw.role == "user" else bot_name
+    # llm_nickname is a single-AI legacy override. New AI rows carry ai_id and
+    # use the persona name recorded on the row, even if their bank happens to
+    # be the legacy bank.
+    if raw.role == "user":
+        override = user_name
+    elif getattr(raw, "ai_id", ""):
+        override = ""
+    else:
+        override = bot_name
     name = _sanitize_speaker(override)
     if name:
         return name
     return _sanitize_speaker(raw.sender_name) or _sanitize_speaker(raw.sender_id)
 
 
-def render_line(
-    raw: RawMessage, *, user_name: str = "", bot_name: str = ""
-) -> str:
+def render_line(raw: RawMessage, *, user_name: str = "", bot_name: str = "") -> str:
     """把一条记录渲染成对话文本里的一行。
 
     Args:
@@ -163,7 +168,9 @@ def render_line(
     """
     # splitlines() 而不是 replace("\n", " ")：Windows 的 \r\n 与旧 Mac 的 \r
     # 都能一并处理，顺带丢掉空行与每行首尾的空白。
-    text = " ".join(part.strip() for part in raw.raw_message.splitlines() if part.strip())
+    text = " ".join(
+        part.strip() for part in raw.raw_message.splitlines() if part.strip()
+    )
     speaker = speaker_of(raw, user_name=user_name, bot_name=bot_name)
     prefix = f"{speaker} ({raw.message_sent_time}):"
     return f"{prefix} {text}" if text else prefix
@@ -301,7 +308,6 @@ def build_items(
         # dict 保持插入顺序，所以 items 的顺序与记录首次出现的顺序一致。
         for document_id, lines in lines_by_doc.items()
     ]
-
 
 
 class SyncStore(Protocol):
@@ -575,9 +581,7 @@ class HindsightSync:
                     # 回写少了也看不出来，正是区间串批次那个 bug 长期隐身的原因。
                     expected = getattr(record, "items_count", 0)
                     landed = (
-                        f"{resolved}/{expected} 条"
-                        if expected
-                        else f"{resolved} 条"
+                        f"{resolved}/{expected} 条" if expected else f"{resolved} 条"
                     )
                     self._log.info(
                         f"对账完成：operation={operation_id} {landed}记录已确认落地"
@@ -587,8 +591,10 @@ class HindsightSync:
                 if status in ("failed", "cancelled", "not_found"):
                     try:
                         retried, released = await self._handle_failure(
-                            record, status=str(data.get("error_message") or status),
-                            retried=retried, released=released,
+                            record,
+                            status=str(data.get("error_message") or status),
+                            retried=retried,
+                            released=released,
                         )
                     except HindsightConnectionError as exc:
                         # retry 接口不可达与查询接口不可达同理：后面每条都会

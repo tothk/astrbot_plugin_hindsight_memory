@@ -47,6 +47,14 @@ class ConsoleWebAPI:
             ("sync", self.sync, ["POST"], "Run Hindsight sync now"),
             ("settings", self.get_settings, ["GET"], "Read plugin settings"),
             ("settings", self.save_settings, ["POST"], "Save plugin settings"),
+            ("ai-profiles", self.list_ai_profiles, ["GET"], "List AI banks"),
+            ("ai-profiles", self.create_ai_profile, ["POST"], "Create AI bank"),
+            (
+                "ai-profiles/update",
+                self.update_ai_profile,
+                ["POST"],
+                "Update an AI memory bank",
+            ),
         )
         for name, handler, methods, description in routes:
             context.register_web_api(
@@ -62,7 +70,7 @@ class ConsoleWebAPI:
         return error_response(f"{label}，详情见 AstrBot 日志。", status_code=500)
 
     async def overview(self):
-        """Return service status, totals, and per-persona statistics."""
+        """Return service status, totals, and per-AI statistics."""
         try:
             return json_response(await self._console.overview())
         except Exception as exc:
@@ -81,7 +89,8 @@ class ConsoleWebAPI:
             if status not in (0, 1, 2):
                 return error_response("无效的投递状态", status_code=400)
 
-        # 省略 persona 表示不筛选；显式传空串表示筛选「未识别人格」。
+        # 省略 ai_id/persona 表示不筛选；显式传空串表示筛选旧记录。
+        ai_id = request.query.get("ai_id")
         persona = request.query.get("persona")
         page = request.query.get("page", 1, type=int)
         page_size = request.query.get("page_size", 20, type=int)
@@ -89,6 +98,7 @@ class ConsoleWebAPI:
             data = await self._console.records(
                 page=page,
                 page_size=page_size,
+                ai_id=ai_id,
                 persona_id=persona,
                 status=status,
             )
@@ -131,3 +141,39 @@ class ConsoleWebAPI:
         except Exception as exc:
             return self._error("保存设置失败", exc)
         return json_response(data)
+
+    async def list_ai_profiles(self):
+        """Return all registered AI profiles."""
+        try:
+            items = await self._console.list_ai_profiles()
+        except Exception as exc:
+            return self._error("读取 AI 记忆库失败", exc)
+        return json_response({"items": items})
+
+    async def create_ai_profile(self):
+        """Register a new AI identity with a UUIDv7 bank by default."""
+        payload = await request.json(default=None)
+        if not isinstance(payload, dict):
+            return error_response("设置内容必须是 JSON 对象", status_code=400)
+        try:
+            profile = await self._console.create_ai_profile(payload)
+        except ValueError as exc:
+            return error_response(str(exc), status_code=400)
+        except Exception as exc:
+            return self._error("创建 AI 记忆库失败", exc)
+        return json_response({"ok": True, "profile": profile})
+
+    async def update_ai_profile(self):
+        """Change the memory bank used by one AI."""
+        payload = await request.json(default=None)
+        if not isinstance(payload, dict):
+            return error_response("设置内容必须是 JSON 对象", status_code=400)
+        try:
+            profile = await self._console.update_ai_bank(
+                payload.get("ai_id", ""), payload.get("bank_id", "")
+            )
+        except ValueError as exc:
+            return error_response(str(exc), status_code=400)
+        except Exception as exc:
+            return self._error("更新 AI 记忆库失败", exc)
+        return json_response({"ok": True, "profile": profile})

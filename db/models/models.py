@@ -1,4 +1,5 @@
 from sqlmodel import Field
+
 from .p_base_model import PBaseModel
 
 # RawMessage.flushed 的三种取值。
@@ -24,10 +25,17 @@ class RawMessage(PBaseModel, table=True):
     # 昵称拿不到时留空，渲染时回退到 sender_id。
     sender_name: str = Field(default="")
     persona_id: str
+    # AI 身份：机器人账号（platform_id + bot_id）与人格共同决定一个记忆库。
+    # 历史记录的 ai_id 为空串，仍按旧 bank_id 同步，不强行归属到某个 AI。
+    ai_id: str = Field(default="", index=True)
+    platform_id: str = Field(default="")
+    bot_id: str = Field(default="")
+    # 这条记录要投递到的记忆库。旧记录回填为配置文件中的 legacy bank。
+    bank_id: str = Field(default="", index=True)
     role: str
     raw_message: str
     message_sent_time: str
-    # 去重指纹：由 document_id + role + raw_message 计算，不含时间与人格。
+    # 去重指纹：由 document_id + role + raw_message + bank_id 计算。
     # 建唯一索引让数据库来挡重复，而不是靠"先查再插"（并发下仍会重复）。
     content_hash: str = Field(default="", index=True, unique=True)
     # 三态，取值见本模块顶部的 FLUSHED_* 常量。
@@ -43,6 +51,20 @@ class RawMessage(PBaseModel, table=True):
     operation_id: str = Field(default="", index=True)
 
 
+class AIProfile(PBaseModel, table=True):
+    """一个机器人账号在当前人格下对应的记忆库。"""
+
+    id: int | None = Field(default=None, primary_key=True)
+    ai_id: str = Field(default="", index=True, unique=True)
+    platform_id: str = Field(default="")
+    platform_name: str = Field(default="")
+    bot_id: str = Field(default="")
+    persona_id: str = Field(default="default")
+    bank_id: str = Field(default="", index=True, unique=True)
+    created_at: str = Field(default="")
+    updated_at: str = Field(default="")
+
+
 # 一次 retain 请求的凭据。
 #
 # 异步提交之后，「这批内容到底有没有落到服务端」只能靠 operation_id 回去问。
@@ -55,6 +77,8 @@ class RawMessage(PBaseModel, table=True):
 # 排错时看得到这批大致覆盖哪个 id 范围），不参与任何状态回写。
 class SyncOperation(PBaseModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
+    # 这个批次提交到哪个记忆库；对账和 retry 都必须带上同一个 bank。
+    bank_id: str = Field(default="", index=True)
 
     # 服务端返回的 operation_id。它是幂等键：用同一个 id 重发不会产生第二份
     # 内容，所以提交超时后可以直接重发，不必先确认上一次到底成没成。

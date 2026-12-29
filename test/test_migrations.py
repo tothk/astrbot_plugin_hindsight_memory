@@ -10,8 +10,6 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import create_engine, text
-
 from astrbot_plugin_hindsight_memory.config.plugin_paths import PluginPaths
 from astrbot_plugin_hindsight_memory.db.migrations import (
     BASELINE_VERSION,
@@ -20,6 +18,7 @@ from astrbot_plugin_hindsight_memory.db.migrations import (
     run_migrations,
 )
 from astrbot_plugin_hindsight_memory.db.models.sql_model_manager import SqlModelManager
+from sqlalchemy import create_engine, text
 
 # v1 的形状：有 content_hash、没有 operation_id，批次归属靠 id 区间。
 # v0.0.1 发出去的就是这个结构。
@@ -53,7 +52,7 @@ CREATE TABLE syncoperation (
 """
 
 # 迁移会加出来的列。比对「数据没被改写」时要把它排除掉，否则会误报。
-_ADDED_BY_V2 = {"operation_id"}
+_ADDED_COLUMNS = {"operation_id", "ai_id", "platform_id", "bot_id", "bank_id"}
 
 
 def _make_engine(db_file):
@@ -134,6 +133,19 @@ def _read_columns(db_file, table="rawmessage"):
     return columns
 
 
+def _read_tables(db_file):
+    engine = _make_engine(db_file)
+    with engine.connect() as conn:
+        tables = {
+            row[0]
+            for row in conn.exec_driver_sql(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+    engine.dispose()
+    return tables
+
+
 def _count_operations(db_file):
     engine = _make_engine(db_file)
     with engine.connect() as conn:
@@ -152,7 +164,7 @@ def test_fresh_db_gets_current_version(workdir):
 
 
 def test_legacy_db_is_upgraded_without_losing_data(workdir):
-    """版本化之前的库：爬到 v2，加一列，其余数据逐字段不变。"""
+    """版本化之前的库：爬到当前版本，补齐新列，其余数据逐字段不变。"""
     db_file = workdir / "legacy.db"
     _make_legacy(db_file, rows=2)
     before = _read_rows(db_file)
@@ -168,7 +180,7 @@ def test_legacy_db_is_upgraded_without_losing_data(workdir):
     assert len(after) == len(before)
     for old, new in zip(before, after):
         # 只允许新增列，原有列一个都不许改
-        assert {k: v for k, v in new.items() if k not in _ADDED_BY_V2} == old
+        assert {k: v for k, v in new.items() if k not in _ADDED_COLUMNS} == old
     assert [row["raw_message"] for row in after] == ["第 0 句话", "第 1 句话"]
 
 
@@ -270,6 +282,10 @@ def test_legacy_is_stamped_as_baseline_not_latest(workdir):
     assert run_migrations(engine) == CURRENT_VERSION
     engine.dispose()
     assert "operation_id" in _read_columns(db_file)
+    assert "ai_id" in _read_columns(db_file)
+    assert "bank_id" in _read_columns(db_file)
+    assert "bank_id" in _read_columns(db_file, "syncoperation")
+    assert "aiprofile" in _read_tables(db_file)
 
 
 def test_registry_covers_every_version():
@@ -288,10 +304,14 @@ def test_manager_upgrades_on_startup(workdir, log):
     db_file = paths.sqlitedb_dir / SqlModelManager._DB_FILENAME
     _make_legacy(db_file, rows=2)
 
-    manager = SqlModelManager(paths, log)
+    manager = SqlModelManager(paths, log, legacy_bank_id="bank-legacy")
     try:
         # 老库的两行都还是待投递
-        assert len(manager.list_unflushed(limit=100)) == 2
+        pending_rows = manager.list_unflushed(limit=100)
+        assert len(pending_rows) == 2
+        # 旧记录不归给任何新 AI，继续投递到升级前的共享记忆库。
+        assert {row.bank_id for row in pending_rows} == {"bank-legacy"}
+        assert {row.ai_id for row in pending_rows} == {""}
         assert manager.count_by_flushed() == {0: 2}
     finally:
         manager.close()

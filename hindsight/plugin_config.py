@@ -7,10 +7,10 @@
 本模块不 import astrbot，便于在没有宿主的环境里测试。
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Mapping
 
-# 服务端必填的 bank 标识；插件目前只用这一个库。
+# 升级前共享记忆库的默认标识；新 AI 首次出现时会各自生成一个 UUIDv7 库。
 # 留空会拼出 ``/v1/default/banks//memories``，服务端一律 404，所以给个默认值。
 DEFAULT_BANK_ID = "01a1c652-f619-77c9-87ab-ad9d71a5c910"
 

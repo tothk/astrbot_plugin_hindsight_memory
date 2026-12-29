@@ -2,7 +2,10 @@
 
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
+import pytest
+from astrbot_plugin_hindsight_memory.core.ai_scope import build_ai_scope
 from astrbot_plugin_hindsight_memory.core.console import MemoryConsole
 from astrbot_plugin_hindsight_memory.core.web_console import (
     PLUGIN_NAME,
@@ -31,6 +34,10 @@ def make_raw(
     role: str = "user",
     text: str = "今天有点累",
     sender_name: str = "原昵称",
+    ai_id: str = "",
+    platform_id: str = "",
+    bot_id: str = "",
+    bank_id: str = "",
 ) -> RawMessage:
     return RawMessage(
         id=row_id,
@@ -39,6 +46,10 @@ def make_raw(
         sender_id="10001",
         sender_name=sender_name,
         persona_id=persona_id,
+        ai_id=ai_id,
+        platform_id=platform_id,
+        bot_id=bot_id,
+        bank_id=bank_id,
         role=role,
         raw_message=text,
         message_sent_time="2026-12-30T10:00:00+08:00",
@@ -54,38 +65,83 @@ class FakeStore:
         self.rows = rows
         self.operations = operations or {}
         self.list_calls: list[dict] = []
+        self.profiles: list = []
 
-    def counts_by_persona_and_status(self):
+    def counts_by_ai_and_status(self):
         counts: dict[tuple[str, int], int] = {}
         for row in self.rows:
-            key = (row.persona_id, row.flushed)
+            key = (row.ai_id, row.flushed)
             counts[key] = counts.get(key, 0) + 1
-        return [(persona, status, count) for (persona, status), count in counts.items()]
+        return [(ai_id, status, count) for (ai_id, status), count in counts.items()]
+
+    def list_ai_profiles(self):
+        return list(self.profiles)
+
+    def create_ai_profile(
+        self, ai_id, platform_id, platform_name, bot_id, persona_id, bank_id=""
+    ):
+        if any(profile.ai_id == ai_id for profile in self.profiles):
+            raise ValueError("该 AI 记忆库已存在")
+        profile = make_profile(
+            ai_id,
+            platform_id=platform_id,
+            platform_name=platform_name,
+            bot_id=bot_id,
+            persona_id=persona_id,
+            bank_id=bank_id or "bank-created",
+        )
+        self.profiles.append(profile)
+        return profile
+
+    def update_ai_bank(self, ai_id, bank_id):
+        profile = next((item for item in self.profiles if item.ai_id == ai_id), None)
+        if profile is None:
+            raise ValueError("AI 记忆库不存在")
+        wanted = bank_id.strip()
+        if not wanted:
+            raise ValueError("记忆库 ID 不能为空")
+        if any(
+            item.bank_id == wanted and item.ai_id != ai_id for item in self.profiles
+        ):
+            raise ValueError("该记忆库 ID 已被其他 AI 使用")
+        profile.bank_id = wanted
+        return profile
 
     def count_operations_by_status(self):
         return dict(self.operations)
 
-    def _filtered(self, persona_id=None, status=None):
+    def _filtered(self, ai_id=None, persona_id=None, status=None):
         rows = self.rows
+        if ai_id is not None:
+            rows = [row for row in rows if row.ai_id == ai_id]
         if persona_id is not None:
             rows = [row for row in rows if row.persona_id == persona_id]
         if status is not None:
             rows = [row for row in rows if row.flushed == status]
         return sorted(rows, key=lambda row: row.id, reverse=True)
 
-    def count_messages(self, *, persona_id=None, status=None):
-        return len(self._filtered(persona_id, status))
+    def count_messages(self, *, ai_id=None, persona_id=None, status=None):
+        return len(self._filtered(ai_id, persona_id, status))
 
-    def list_recent_messages(self, *, limit=20, offset=0, persona_id=None, status=None):
+    def list_recent_messages(
+        self,
+        *,
+        limit=20,
+        offset=0,
+        ai_id=None,
+        persona_id=None,
+        status=None,
+    ):
         self.list_calls.append(
             {
                 "limit": limit,
                 "offset": offset,
+                "ai_id": ai_id,
                 "persona_id": persona_id,
                 "status": status,
             }
         )
-        return self._filtered(persona_id, status)[offset : offset + limit]
+        return self._filtered(ai_id, persona_id, status)[offset : offset + limit]
 
 
 class FakeClient:
@@ -160,14 +216,74 @@ def make_request(query: str = "") -> PluginRequest:
     )
 
 
-async def test_overview_aggregates_totals_personas_and_operations() -> None:
+def make_profile(
+    ai_id: str,
+    *,
+    platform_id: str = "qq-instance",
+    platform_name: str = "QQ",
+    bot_id: str = "bot-1",
+    persona_id: str = "fish",
+    bank_id: str = "bank-1",
+):
+    return SimpleNamespace(
+        ai_id=ai_id,
+        platform_id=platform_id,
+        platform_name=platform_name,
+        bot_id=bot_id,
+        persona_id=persona_id,
+        bank_id=bank_id,
+    )
+
+
+async def test_overview_aggregates_totals_ai_profiles_and_operations() -> None:
     rows = [
-        make_raw(1, persona_id="fish", status=FLUSHED_PENDING),
-        make_raw(2, persona_id="fish", status=FLUSHED_DONE),
-        make_raw(3, persona_id="cat", status=FLUSHED_PENDING),
-        make_raw(4, persona_id="cat", status=FLUSHED_ENQUEUED),
+        make_raw(
+            1,
+            ai_id="fish-ai",
+            persona_id="fish",
+            bank_id="bank-fish",
+            status=FLUSHED_PENDING,
+        ),
+        make_raw(
+            2,
+            ai_id="fish-ai",
+            persona_id="fish",
+            bank_id="bank-fish",
+            status=FLUSHED_DONE,
+        ),
+        make_raw(
+            3,
+            ai_id="cat-ai",
+            persona_id="cat",
+            bank_id="bank-cat",
+            status=FLUSHED_PENDING,
+        ),
+        make_raw(
+            4,
+            ai_id="cat-ai",
+            persona_id="cat",
+            bank_id="bank-cat",
+            status=FLUSHED_ENQUEUED,
+        ),
+        make_raw(5, persona_id="fish", bank_id="bank-primary", status=FLUSHED_PENDING),
     ]
     store = FakeStore(rows, {"pending": 1, "failed": 2})
+    store.profiles = [
+        make_profile(
+            "fish-ai",
+            platform_id="qq-1",
+            bot_id="bot-fish",
+            persona_id="fish",
+            bank_id="bank-fish",
+        ),
+        make_profile(
+            "cat-ai",
+            platform_id="qq-1",
+            bot_id="bot-cat",
+            persona_id="cat",
+            bank_id="bank-cat",
+        ),
+    ]
     console = MemoryConsole(
         FakeMemory(),
         store,
@@ -180,14 +296,14 @@ async def test_overview_aggregates_totals_personas_and_operations() -> None:
 
     assert data["server"] == {
         "base_url": "http://fake-hindsight:8888",
-        "bank_id": "bank-primary",
+        "legacy_bank_id": "bank-primary",
         "token_configured": True,
     }
     assert data["settings"]["batch_chars"] == 1234
     assert data["settings"]["recall_max_tokens"] == 900
     assert data["totals"] == {
-        "total": 4,
-        "pending": 2,
+        "total": 5,
+        "pending": 3,
         "enqueued": 1,
         "done": 1,
         "other": 0,
@@ -195,36 +311,100 @@ async def test_overview_aggregates_totals_personas_and_operations() -> None:
     assert data["operations"]["pending"] == 1
     assert data["operations"]["failed"] == 2
     assert data["operations"]["total"] == 3
-    assert [item["persona_id"] for item in data["personas"]] == ["cat", "fish"]
-    assert [item["persona_name"] for item in data["personas"]] == ["猫猫", "鱼"]
-    assert data["personas"][0]["total"] == 2
+    assert [item["ai_id"] for item in data["ai_profiles"]] == ["fish-ai", "cat-ai"]
+    assert [item["persona_name"] for item in data["ai_profiles"]] == ["鱼", "猫猫"]
+    assert data["ai_profiles"][0]["bank_id"] == "bank-fish"
+    assert data["ai_profiles"][0]["total"] == 2
+    assert data["legacy"] == {
+        "total": 1,
+        "pending": 1,
+        "enqueued": 0,
+        "done": 0,
+        "other": 0,
+        "bank_id": "bank-primary",
+    }
+
+
+async def test_create_and_update_ai_bank_api() -> None:
+    store = FakeStore([])
+    console = MemoryConsole(FakeMemory(), store)
+
+    created = await console.create_ai_profile(
+        {
+            "platform_id": "qq-1",
+            "platform_name": "QQ",
+            "bot_id": "bot-1",
+            "persona_id": "fish",
+        }
+    )
+
+    scope = build_ai_scope("qq-1", "QQ", "bot-1", "fish")
+    assert created["ai_id"] == scope.ai_id
+    assert created["bank_id"] == "bank-created"
+    updated = await console.update_ai_bank(created["ai_id"], "custom-bank")
+    assert updated["bank_id"] == "custom-bank"
+    profiles = await console.list_ai_profiles()
+    assert profiles[0]["bank_id"] == "custom-bank"
+
+    with pytest.raises(ValueError, match="不能为空"):
+        await console.create_ai_profile({"platform_id": "qq-1", "bot_id": ""})
+    with pytest.raises(ValueError, match="必须是文本"):
+        await console.create_ai_profile({"platform_id": 1, "bot_id": "bot-1"})
+    with pytest.raises(ValueError, match="不存在"):
+        await console.update_ai_bank("missing-ai", "custom-bank")
 
 
 async def test_records_paginates_filters_and_truncates_preview() -> None:
     rows = [
-        make_raw(1, persona_id="fish", status=FLUSHED_DONE, text="最早"),
+        make_raw(
+            1,
+            ai_id="fish-ai",
+            persona_id="fish",
+            bank_id="bank-fish",
+            status=FLUSHED_DONE,
+            text="最早",
+        ),
         make_raw(
             2,
+            ai_id="cat-ai",
             persona_id="cat",
+            bank_id="bank-cat",
             status=FLUSHED_PENDING,
             text="长" * 600,
         ),
         make_raw(
             3,
+            ai_id="cat-ai",
             persona_id="cat",
+            bank_id="bank-cat",
             status=FLUSHED_ENQUEUED,
             role="llm",
             text="我答应明天提醒你",
+            sender_name="猫猫",
         ),
-        make_raw(4, persona_id="fish", status=FLUSHED_PENDING, text="今天"),
-        make_raw(5, persona_id="cat", status=FLUSHED_PENDING, text="最新"),
+        make_raw(
+            4,
+            ai_id="fish-ai",
+            persona_id="fish",
+            bank_id="bank-fish",
+            status=FLUSHED_PENDING,
+            text="今天",
+        ),
+        make_raw(
+            5,
+            ai_id="cat-ai",
+            persona_id="cat",
+            bank_id="bank-cat",
+            status=FLUSHED_PENDING,
+            text="最新",
+        ),
     ]
     store = FakeStore(rows)
     console = MemoryConsole(FakeMemory(), store)
 
     page = await console.records(page=1, page_size=2)
     filtered = await console.records(
-        page=1, page_size=1000, persona_id="cat", status=FLUSHED_PENDING
+        page=1, page_size=1000, ai_id="cat-ai", status=FLUSHED_PENDING
     )
     llm_rows = await console.records(status=FLUSHED_ENQUEUED)
     beyond = await console.records(page=99, page_size=2)
@@ -235,7 +415,8 @@ async def test_records_paginates_filters_and_truncates_preview() -> None:
     assert store.list_calls[1] == {
         "limit": 100,
         "offset": 0,
-        "persona_id": "cat",
+        "ai_id": "cat-ai",
+        "persona_id": None,
         "status": FLUSHED_PENDING,
     }
     assert [item["id"] for item in filtered["items"]] == [5, 2]
@@ -243,7 +424,8 @@ async def test_records_paginates_filters_and_truncates_preview() -> None:
     assert len(filtered["items"][1]["content"]) == 501
     assert filtered["items"][1]["content"].endswith("…")
     assert filtered["items"][1]["speaker"] == "小满"
-    assert llm_rows["items"][0]["speaker"] == "鱼"
+    # 新 AI 行使用记录里的人格名，不被旧的全局 llm_nickname 覆盖。
+    assert llm_rows["items"][0]["speaker"] == "猫猫"
     assert beyond["page"] == 3
     assert [item["id"] for item in beyond["items"]] == [1]
 
@@ -298,6 +480,8 @@ async def test_settings_never_expose_token_and_trigger_plugin_reload() -> None:
     assert snapshot["available"] is True
     assert snapshot["token_configured"] is True
     assert snapshot["values"]["hindsight_host"] == "localhost"
+    assert snapshot["legacy_bank_id"] == "bank-primary"
+    assert snapshot["ai_profiles"] == []
     assert "secret-token" not in json.dumps(snapshot)
 
     result = await console.save_settings({"hindsight_host": "new-host"})
@@ -342,7 +526,7 @@ async def test_web_api_registers_routes_and_validates_record_filters() -> None:
 
     console = MemoryConsole(
         FakeMemory(),
-        FakeStore([make_raw(1, persona_id="cat")]),
+        FakeStore([make_raw(1, ai_id="cat-ai", persona_id="cat")]),
     )
     api = ConsoleWebAPI(console, ListLog())
     context = RecordingContext()
@@ -355,6 +539,9 @@ async def test_web_api_registers_routes_and_validates_record_filters() -> None:
         (f"/{PLUGIN_NAME}/sync", ["POST"]),
         (f"/{PLUGIN_NAME}/settings", ["GET"]),
         (f"/{PLUGIN_NAME}/settings", ["POST"]),
+        (f"/{PLUGIN_NAME}/ai-profiles", ["GET"]),
+        (f"/{PLUGIN_NAME}/ai-profiles", ["POST"]),
+        (f"/{PLUGIN_NAME}/ai-profiles/update", ["POST"]),
     ]
 
     with bind_request_context(make_request("status=9")):
@@ -362,7 +549,7 @@ async def test_web_api_registers_routes_and_validates_record_filters() -> None:
     assert invalid.status_code == 400
     assert json.loads(invalid.body)["status"] == "error"
 
-    with bind_request_context(make_request("persona=cat&status=0&page=1&page_size=5")):
+    with bind_request_context(make_request("ai_id=cat-ai&status=0&page=1&page_size=5")):
         valid = await api.records()
     assert valid.status_code == 200
-    assert json.loads(valid.body)["items"][0]["persona_id"] == "cat"
+    assert json.loads(valid.body)["items"][0]["ai_id"] == "cat-ai"

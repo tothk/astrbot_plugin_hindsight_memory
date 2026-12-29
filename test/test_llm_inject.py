@@ -6,16 +6,17 @@
 ``_memory``，不实例化整个插件（那要真建库、真读配置）。
 """
 
+from types import SimpleNamespace
+
 import pytest
+from astrbot_plugin_hindsight_memory import main as plugin_main
+from astrbot_plugin_hindsight_memory.core.recall import _HEADER, prune_previous_memories
+from astrbot_plugin_hindsight_memory.main import HindsightMemory
 
 from astrbot.core.agent.message import TextPart
 from astrbot.core.agent.tool import FunctionTool, ToolSet
 from astrbot.core.platform import MessageType
 from astrbot.core.provider.entities import ProviderRequest
-
-from astrbot_plugin_hindsight_memory import main as plugin_main
-from astrbot_plugin_hindsight_memory.core.recall import _HEADER, prune_previous_memories
-from astrbot_plugin_hindsight_memory.main import HindsightMemory
 
 MEMORY = "【相关记忆】以下是你们过往对话中与当前话题相关的片段：\n- 她上周加班到很晚"
 
@@ -26,9 +27,11 @@ class FakeMemory:
     def __init__(self, memory: str = MEMORY) -> None:
         self.memory = memory
         self.queries: list[str] = []
+        self.banks: list[str | None] = []
 
-    async def recall_for(self, text: str) -> str:
+    async def recall_for(self, text: str, *, bank_id: str | None = None) -> str:
         self.queries.append(text)
+        self.banks.append(bank_id)
         return self.memory
 
 
@@ -52,6 +55,21 @@ class FakeSelf:
 
     def __init__(self, memory: FakeMemory) -> None:
         self._memory = memory
+        self.context = object()
+        self._ai_registry = FakeRegistry()
+
+
+class FakeRegistry:
+    async def ensure_for_event(self, event, persona_id):
+        return SimpleNamespace(ai_id="ai-1", bank_id="bank-ai-1")
+
+
+@pytest.fixture(autouse=True)
+def stub_persona(monkeypatch):
+    async def fake_persona(context, event):
+        return "default"
+
+    monkeypatch.setattr(plugin_main, "persona_from_conversation", fake_persona)
 
 
 def build_request(prompt: str = "今天好累啊", system_prompt: str | None = None):
@@ -75,6 +93,7 @@ class TestInjectsIntoUserMessage:
 
         assert len(req.extra_user_content_parts) == 1
         assert req.extra_user_content_parts[0].text == MEMORY
+        assert memory.banks == ["bank-ai-1"]
 
     async def test_memory_is_marked_temporary(self) -> None:
         # 不加这个标记，召回的片段会被写进会话历史，每轮累积一份。
@@ -245,9 +264,7 @@ class TestSkips:
         memory = FakeMemory()
         req = build_request()
 
-        await call_hook(
-            memory, FakeEvent(message_type=MessageType.GROUP_MESSAGE), req
-        )
+        await call_hook(memory, FakeEvent(message_type=MessageType.GROUP_MESSAGE), req)
 
         assert req.extra_user_content_parts == []
         assert memory.queries == []

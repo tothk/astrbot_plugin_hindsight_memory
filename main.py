@@ -19,15 +19,15 @@ except ImportError:
 
 from .config.config_manager import ConfigManager
 from .config.plugin_paths import PluginPaths
+from .core.ai_scope import AIScopeRegistry
 from .core.capture import MessageCapture, bot_display_name
 from .core.console import MemoryConsole
 from .core.memory_service import MemoryService, format_sync_result
 from .core.persona import persona_from_conversation
 from .core.recall import prune_previous_memories
-from .core.recorder import Recorder, build_raw_message, resolve_bot_id
+from .core.recorder import Recorder, build_raw_message
 from .core.web_console import ConsoleWebAPI
 from .db.models.sql_model_manager import SqlModelManager
-
 
 # 工具是**全局挂载**的：宿主在 tools 为 None 时直接遍历
 # ``get_full_tool_set()`` 把所有 active 工具挂上（见 astr_agent_tool_exec.py），
@@ -69,6 +69,16 @@ _TOOL_USE_HINT = (
 )
 
 
+async def _ensure_ai_profile(registry, event, persona_id: str, log=None):
+    """Resolve the active AI profile; failures only log and skip memory."""
+    try:
+        return await registry.ensure_for_event(event, persona_id)
+    except Exception as exc:
+        if log is not None:
+            log.error(f"解析当前 AI 记忆库失败: {exc}")
+        return None
+
+
 # 插件元数据由 metadata.yaml 提供。AstrBot 3.5.19+ 会自动识别继承 Star 的插件类，
 # 已废弃的 @register 装饰器不再使用，避免宿主未来移除它时插件无法加载。
 class HindsightMemory(Star):
@@ -97,7 +107,12 @@ class HindsightMemory(Star):
         self._hindsight = self._config_manager.config
         # self.logger 是 AstrBot 为本插件单独准备的 logger（面板里可单独调级别），
         # 比模块级的 astrbot 全局 logger 更适合记录运行期信息。
-        self._sql = SqlModelManager(self._plugin_paths, self.logger)
+        self._sql = SqlModelManager(
+            self._plugin_paths,
+            self.logger,
+            legacy_bank_id=self._hindsight.bank_id,
+        )
+        self._ai_registry = AIScopeRegistry(self._sql)
         # 先建记忆服务，再建 Recorder：Recorder 需要把「又存了一条」的事件
         # 报给它，攒够字数才能提前投递。两者之间只有这一条单向依赖。
         self._memory = MemoryService(self._hindsight, self._sql, self.logger)
@@ -111,7 +126,11 @@ class HindsightMemory(Star):
         ConsoleWebAPI(self._console, self.logger).register(self.context)
         self._recorder = Recorder(self._sql, self.logger, self._memory.note_saved)
         self._capture = MessageCapture(
-            self.context, self._recorder, self._notify_save_failed, self.logger
+            self.context,
+            self._recorder,
+            self._notify_save_failed,
+            self.logger,
+            ai_registry=self._ai_registry,
         )
 
     def _resolve_persona_name(self, persona_id: str) -> str:
@@ -247,7 +266,16 @@ class HindsightMemory(Star):
         text = event.message_str
         if not text:
             return
-        memory = await self._memory.recall_for(text)
+        persona_id = await persona_from_conversation(self.context, event)
+        profile = await _ensure_ai_profile(
+            self._ai_registry,
+            event,
+            persona_id,
+            getattr(self, "logger", None),
+        )
+        if profile is None:
+            return
+        memory = await self._memory.recall_for(text, bank_id=profile.bank_id)
         if not memory:
             return
         # 挂在用户消息里而不是改 system_prompt：
@@ -294,7 +322,16 @@ class HindsightMemory(Star):
 
         # 复用自动召回的整条链路：它已经带了预算、类型过滤、超时与库不存在的
         # 兜底，返回的文本也已经是可读的「【相关记忆】…」格式。
-        memory = await self._memory.recall_for(query)
+        persona_id = await persona_from_conversation(self.context, event)
+        profile = await _ensure_ai_profile(
+            self._ai_registry,
+            event,
+            persona_id,
+            getattr(self, "logger", None),
+        )
+        if profile is None:
+            return "暂时无法读取这条记忆，请稍后再试。"
+        memory = await self._memory.recall_for(query, bank_id=profile.bank_id)
         if not memory:
             return "没有找到相关的记忆。"
 
@@ -330,6 +367,14 @@ class HindsightMemory(Star):
         # 进库、要么整批失败，不会留下「前两行进去了、后三行没有」的半批，
         # 返回给模型的文案才能说准。
         persona_id = await persona_from_conversation(self.context, event)
+        profile = await _ensure_ai_profile(
+            self._ai_registry,
+            event,
+            persona_id,
+            getattr(self, "logger", None),
+        )
+        if profile is None:
+            return "写入失败，未能解析当前 AI 的记忆库。"
         # 走到这里的内容是模型自己的口吻（「我答应明天提醒你」这类），说的是它
         # 自己，不是用户。role 必须记成 llm：
         # 1. speaker_of() 按 role 选称呼，记成 user 会让**用户昵称**盖到 AI 的话
@@ -339,18 +384,21 @@ class HindsightMemory(Star):
         # 昵称这里存的是**来源值**（人格名），配置里的 llm_nickname 交给渲染层
         # 覆盖（见 sync.speaker_of）：在记录阶段就把配置烤进库，第二层「库里
         # 的昵称」就永远用不上，改配置也改不动历史记录。
-        bot_id = resolve_bot_id(event.message_obj.self_id, event.get_platform_id())
         bot_name = bot_display_name(self.context, persona_id)
         # 同一个 now：这批内容是同一次调用的产物，时间戳与 document_id 都该一致。
         now = datetime.now()
         rows = [
             build_raw_message(
                 role="llm",
-                sender_id=bot_id,
+                sender_id=profile.bot_id,
                 sender_name=bot_name,
                 text=line,
                 umo=event.unified_msg_origin,
-                persona_id=persona_id or "",
+                persona_id=profile.persona_id,
+                ai_id=profile.ai_id,
+                platform_id=profile.platform_id,
+                bot_id=profile.bot_id,
+                bank_id=profile.bank_id,
                 now=now,
             )
             for line in lines

@@ -12,13 +12,14 @@
 """
 
 import asyncio
+from collections.abc import Sequence
 from datetime import datetime, time, timedelta
-from typing import Sequence
 
 from ..db.models.models import RawMessage
 from ..hindsight.client import HindsightClient, HindsightError
+from ..hindsight.multi_sync import MultiBankSync
 from ..hindsight.plugin_config import HindsightConfig
-from ..hindsight.sync import HindsightSync, SyncOutcome
+from ..hindsight.sync import SyncOutcome
 from .recall import recall_memories
 
 # 每日补投的默认时刻（配置 sync_daily_time 解析失败时使用）。
@@ -116,18 +117,19 @@ class MemoryService:
         """
         self._config = config
         self._log = log
+        self._store = store
         # 一个进程一个连接池：retain 与 recall 共用，避免每次请求重新握手。
         self._client = HindsightClient.from_config(
             config.host, config.port, config.token
         )
-        self._sync = HindsightSync(
+        self._sync = MultiBankSync(
             store,
             self._client,
-            bank_id=config.bank_id,
+            primary_bank_id=config.bank_id,
             max_chars=config.batch_chars,
             log=log,
             user_name=config.user_nickname,
-            bot_name=config.llm_nickname,
+            primary_bot_name=config.llm_nickname,
         )
         self._daily = parse_daily_time(self._config.daily_time)
         self._task: asyncio.Task | None = None
@@ -188,7 +190,7 @@ class MemoryService:
             # 「每轮对话前先召回」这条正常路径；召回超时或服务短暂不可达时
             # 这一轮不会建库，紧接着的首次投递就可能撞上库缺失。放在这里是
             # 一次性、幂等的，不占任何请求路径。
-            await self._ensure_bank()
+            await self._ensure_banks()
             # 启动后立刻补一轮完整同步。停机期间服务端可能已经跑完了在途
             # 批次，而本地还是「已入队」——这段漂移只有对账能消除。不在这里
             # 补的话，最近一次结论要等到下一个 00:05（甚至更晚），中间用户
@@ -199,7 +201,24 @@ class MemoryService:
         except Exception as e:
             self._log.error(f"启动补投异常: {e}")
 
-    async def _ensure_bank(self) -> bool:
+    async def _known_banks(self) -> list[str]:
+        """Return the legacy base bank plus every registered AI bank."""
+        banks = {self._config.bank_id}
+        list_banks = getattr(self._store, "list_bank_ids", None)
+        if callable(list_banks):
+            try:
+                values = await asyncio.to_thread(list_banks)
+                banks.update(str(value) for value in values if value)
+            except Exception as exc:
+                self._log.warning(f"读取记忆库列表失败，仅检查主库: {exc}")
+        return sorted(banks)
+
+    async def _ensure_banks(self) -> None:
+        """Ensure every known AI bank exists before normal traffic arrives."""
+        for bank_id in await self._known_banks():
+            await self._ensure_bank(bank_id)
+
+    async def _ensure_bank(self, bank_id: str | None = None) -> bool:
         """确认记忆库存在，不存在就按默认配置建一个。
 
         失败只记日志、返回 False：插件的主要职责是记录对话，远端此刻不可达
@@ -208,12 +227,13 @@ class MemoryService:
         Returns:
             库已确认存在（或刚建好）时为 True；无法确认时为 False。
         """
+        wanted_bank = bank_id or self._config.bank_id
         try:
             created = await asyncio.wait_for(
-                self._client.ensure_bank(self._config.bank_id),
+                self._client.ensure_bank(wanted_bank),
                 timeout=_ENSURE_BANK_TIMEOUT,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             self._log.warning(
                 f"启动时确认记忆库超时（{_ENSURE_BANK_TIMEOUT:.0f}s），"
                 "稍后由召回或投递时补建"
@@ -223,7 +243,7 @@ class MemoryService:
             self._log.warning(f"启动时无法确认记忆库：{e}")
             return False
         if created:
-            self._log.info(f"记忆库 {self._config.bank_id!r} 不存在，已按默认配置创建")
+            self._log.info(f"记忆库 {wanted_bank!r} 不存在，已按默认配置创建")
         return True
 
     async def stop(self) -> None:
@@ -474,18 +494,19 @@ class MemoryService:
             )
         return outcome
 
-    async def recall_for(self, text: str) -> str:
+    async def recall_for(self, text: str, *, bank_id: str | None = None) -> str:
         """按用户这一轮的消息召回记忆文本。
 
         Args:
             text: 用户消息正文。
+            bank_id: 当前 AI 的记忆库；不传则回退到旧主库。
 
         Returns:
             可注入本轮用户消息的文本；没有记忆时为空串。
         """
         return await recall_memories(
             self._client,
-            self._config.bank_id,
+            bank_id or self._config.bank_id,
             text,
             self._config.recall_quantity,
             self._log,
