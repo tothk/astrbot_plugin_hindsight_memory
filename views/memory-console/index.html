@@ -11,15 +11,24 @@
       <header class="hero">
         <div class="hero-main">
           <div class="hero-icon">
-            <img src="./icon.svg" alt="" />
+            <img src="./logo.png" alt="" />
           </div>
           <div>
             <p class="eyebrow" id="hero-eyebrow">Hindsight Memory</p>
-            <h1 id="hero-title">记忆控制台</h1>
+            <h1 id="hero-title">记忆储存控制台</h1>
             <p class="hero-subtitle" id="hero-subtitle"></p>
           </div>
         </div>
         <div class="hero-actions">
+          <button class="btn btn-ghost" id="settings-btn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.67.7 1.18 1.38 1.25H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"
+              />
+            </svg>
+            <span id="settings-btn-label">设置</span>
+          </button>
           <button class="btn btn-ghost" id="refresh-btn" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
@@ -169,6 +178,167 @@
       <footer class="page-footer">
         <span id="generated-at"></span>
       </footer>
+    </div>
+
+    <div class="modal-backdrop" id="settings-modal" hidden>
+      <section
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-title"
+      >
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow" id="settings-eyebrow">Hindsight Memory</p>
+            <h2 id="settings-title">设置</h2>
+            <p class="modal-subtitle" id="settings-subtitle"></p>
+          </div>
+          <button class="modal-close" id="settings-close" type="button">×</button>
+        </header>
+
+        <form id="settings-form" novalidate>
+          <div class="settings-body">
+            <p class="form-error" id="settings-error" role="alert" hidden></p>
+
+            <section class="settings-section">
+              <h3 id="settings-connection-title"></h3>
+              <div class="form-grid">
+                <label class="field">
+                  <span id="settings-host-label"></span>
+                  <input
+                    id="settings-host"
+                    name="hindsight_host"
+                    type="text"
+                    autocomplete="off"
+                    required
+                  />
+                </label>
+                <label class="field">
+                  <span id="settings-port-label"></span>
+                  <input
+                    id="settings-port"
+                    name="hindsight_port"
+                    type="number"
+                    min="1"
+                    max="65535"
+                    step="1"
+                    required
+                  />
+                </label>
+                <label class="field field-wide">
+                  <span id="settings-bank-label"></span>
+                  <input
+                    id="settings-bank"
+                    name="hindsight_bank_id"
+                    type="text"
+                    autocomplete="off"
+                    required
+                  />
+                </label>
+                <label class="field field-wide">
+                  <span class="field-head">
+                    <span id="settings-token-label"></span>
+                    <span class="field-note" id="settings-token-state"></span>
+                  </span>
+                  <input
+                    id="settings-token"
+                    name="hindsight_token"
+                    type="password"
+                    autocomplete="new-password"
+                  />
+                </label>
+                <label class="check-field field-wide">
+                  <input id="settings-clear-token" type="checkbox" />
+                  <span id="settings-clear-token-label"></span>
+                </label>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h3 id="settings-sync-title"></h3>
+              <div class="form-grid">
+                <label class="field">
+                  <span id="settings-batch-label"></span>
+                  <input
+                    id="settings-batch"
+                    name="sync_batch_chars"
+                    type="number"
+                    min="500"
+                    max="50000"
+                    step="500"
+                    required
+                  />
+                </label>
+                <label class="field">
+                  <span id="settings-daily-label"></span>
+                  <input
+                    id="settings-daily"
+                    name="sync_daily_time"
+                    type="time"
+                    required
+                  />
+                </label>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h3 id="settings-recall-title"></h3>
+              <div class="form-grid">
+                <label class="field">
+                  <span id="settings-recall-quantity-label"></span>
+                  <input
+                    id="settings-recall-quantity"
+                    name="recall_memory_quantity"
+                    type="number"
+                    min="1"
+                    max="30"
+                    step="1"
+                    required
+                  />
+                </label>
+                <label class="field">
+                  <span id="settings-recall-tokens-label"></span>
+                  <input
+                    id="settings-recall-tokens"
+                    name="recall_max_tokens"
+                    type="number"
+                    min="200"
+                    max="4000"
+                    step="100"
+                    required
+                  />
+                </label>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h3 id="settings-identity-title"></h3>
+              <div class="form-grid">
+                <label class="field">
+                  <span id="settings-user-label"></span>
+                  <input id="settings-user" name="user_nickname" type="text" />
+                </label>
+                <label class="field">
+                  <span id="settings-ai-label"></span>
+                  <input id="settings-ai" name="llm_nickname" type="text" />
+                </label>
+              </div>
+            </section>
+          </div>
+
+          <footer class="modal-foot">
+            <span class="modal-note" id="settings-note"></span>
+            <div class="modal-actions">
+              <button class="btn btn-ghost" id="settings-cancel" type="button">
+                <span id="settings-cancel-label"></span>
+              </button>
+              <button class="btn btn-primary" id="settings-save" type="submit">
+                <span id="settings-save-label"></span>
+              </button>
+            </div>
+          </footer>
+        </form>
+      </section>
     </div>
 
     <script type="module" src="./app.js"></script>

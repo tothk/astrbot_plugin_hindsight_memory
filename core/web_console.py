@@ -45,6 +45,8 @@ class ConsoleWebAPI:
             ("records", self.records, ["GET"], "Hindsight recent records"),
             ("health", self.health, ["GET"], "Hindsight service health"),
             ("sync", self.sync, ["POST"], "Run Hindsight sync now"),
+            ("settings", self.get_settings, ["GET"], "Read plugin settings"),
+            ("settings", self.save_settings, ["POST"], "Save plugin settings"),
         )
         for name, handler, methods, description in routes:
             context.register_web_api(
@@ -109,3 +111,23 @@ class ConsoleWebAPI:
             return json_response(await self._console.sync())
         except Exception as exc:
             return self._error("同步失败", exc)
+
+    async def get_settings(self):
+        """Return editable settings without exposing the token."""
+        try:
+            return json_response(await self._console.settings())
+        except Exception as exc:
+            return self._error("读取设置失败", exc)
+
+    async def save_settings(self):
+        """Validate and save submitted settings, then reload the plugin."""
+        payload = await request.json(default=None)
+        if not isinstance(payload, dict):
+            return error_response("设置内容必须是 JSON 对象", status_code=400)
+        try:
+            data = await self._console.save_settings(payload)
+        except ValueError as exc:
+            return error_response(str(exc), status_code=400)
+        except Exception as exc:
+            return self._error("保存设置失败", exc)
+        return json_response(data)

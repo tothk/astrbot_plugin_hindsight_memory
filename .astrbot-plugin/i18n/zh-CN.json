@@ -88,6 +88,45 @@
         "load_failed": "加载控制台数据失败，请稍后重试。",
         "health_failed": "连接测试失败，请稍后重试。",
         "close": "关闭提示"
+      },
+      "settings": {
+        "button": "设置",
+        "title": "插件设置",
+        "subtitle": "设置会保存到插件自定义的 config.json；保存后会自动重载插件使配置生效。",
+        "loading": "读取设置中…",
+        "saving": "保存中…",
+        "close": "关闭设置",
+        "cancel": "取消",
+        "save": "保存设置",
+        "note": "设置保存在插件自己的配置文件中，不会显示已保存的 Token。",
+        "load_failed": "读取设置失败，请稍后重试。",
+        "saved_reloaded": "设置已保存，插件已重新加载。",
+        "saved_reload_required": "设置已保存，请手动重载插件后生效。",
+        "saved_reload_failed": "设置已保存，但自动重载失败：{error}",
+        "save_failed": "保存设置失败：{error}",
+        "sections": {
+          "connection": "Hindsight 连接",
+          "sync": "同步设置",
+          "recall": "召回设置",
+          "identity": "记忆中的称呼"
+        },
+        "fields": {
+          "host": "服务地址",
+          "port": "端口",
+          "bank": "记忆库标识（bank_id）",
+          "token": "鉴权 Token（可选）",
+          "token_configured": "已配置",
+          "token_missing": "未配置",
+          "token_placeholder_keep": "留空表示保持现有 Token 不变",
+          "token_placeholder_set": "填写后会覆盖现有的 Token",
+          "clear_token": "清除已配置的 Token",
+          "batch": "单批提交字符上限（500–50000）",
+          "daily": "每日补投时间",
+          "recall_quantity": "召回条数上限（1–30）",
+          "recall_tokens": "召回 token 预算（200–4000）",
+          "user": "用户称呼（可选）",
+          "ai": "AI 称呼（可选）"
+        }
       }
     }
   }

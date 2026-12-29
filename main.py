@@ -17,6 +17,7 @@ except ImportError:
     from astrbot.core.agent.message import TextPart
     from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
 
+from .config.config_manager import ConfigManager
 from .config.plugin_paths import PluginPaths
 from .core.capture import MessageCapture, bot_display_name
 from .core.console import MemoryConsole
@@ -26,7 +27,6 @@ from .core.recall import prune_previous_memories
 from .core.recorder import Recorder, build_raw_message, resolve_bot_id
 from .core.web_console import ConsoleWebAPI
 from .db.models.sql_model_manager import SqlModelManager
-from .hindsight.plugin_config import HindsightConfig
 
 
 # 工具是**全局挂载**的：宿主在 tools 为 None 时直接遍历
@@ -72,23 +72,27 @@ _TOOL_USE_HINT = (
 # 插件元数据由 metadata.yaml 提供。AstrBot 3.5.19+ 会自动识别继承 Star 的插件类，
 # 已废弃的 @register 装饰器不再使用，避免宿主未来移除它时插件无法加载。
 class HindsightMemory(Star):
-    def __init__(self, context: Context, config: dict | None = None):
+    def __init__(self, context: Context):
         """初始化插件。
 
         Args:
             context: AstrBot 注入的上下文。
-            config: AstrBot 依据 _conf_schema.json 生成的插件配置。
-                开发期统一以它为唯一数据源；插件自己持有的 config.json
-                暂不使用（后续接 WebUI 时再恢复）。
         """
         super().__init__(context)
 
-        # 面板里编辑的值最终落在这里；缺省时 Star 基类已给了空 dict。
-        self._config: dict = config or {}
-        # 解析成强类型对象：键名只在这一处出现，避免散落各处改漏。
-        self._hindsight = HindsightConfig.from_mapping(self._config)
         self.PLUGIN_DATA_PATH = Path(get_astrbot_plugin_data_path()) / self.name
         self._plugin_paths = PluginPaths(self.PLUGIN_DATA_PATH)
+        legacy_config = (
+            Path(get_astrbot_plugin_data_path()).parent
+            / "config"
+            / f"{self.name}_config.json"
+        )
+        self._config_manager = ConfigManager(
+            self._plugin_paths,
+            legacy_config_path=legacy_config,
+            log=self.logger,
+        )
+        self._hindsight = self._config_manager.config
         # self.logger 是 AstrBot 为本插件单独准备的 logger（面板里可单独调级别），
         # 比模块级的 astrbot 全局 logger 更适合记录运行期信息。
         self._sql = SqlModelManager(self._plugin_paths, self.logger)
@@ -99,6 +103,8 @@ class HindsightMemory(Star):
             self._memory,
             self._sql,
             persona_name_resolver=self._resolve_persona_name,
+            settings=self._config_manager,
+            reload_plugin=self._reload_self,
         )
         ConsoleWebAPI(self._console, self.logger).register(self.context)
         self._recorder = Recorder(self._sql, self.logger, self._memory.note_saved)
@@ -118,6 +124,20 @@ class HindsightMemory(Star):
         if not persona_id:
             return ""
         return bot_display_name(self.context, persona_id)
+
+    async def _reload_self(self) -> tuple[bool, str | None]:
+        """保存设置后在线重载本插件，让新配置立即生效。
+
+        Returns:
+            ``(是否重载成功, 错误信息)``；旧版 AstrBot 没有该接口时返回 False。
+        """
+        reload_star = getattr(self.context, "reload_star", None)
+        if reload_star is None:
+            return False, "当前 AstrBot 版本不支持在线重载插件"
+        try:
+            return await reload_star(self.name)
+        except Exception as exc:
+            return False, str(exc)
 
     async def initialize(self):
         """可选择实现异步的插件初始化方法，当实例化该插件类之后会自动调用该方法。"""

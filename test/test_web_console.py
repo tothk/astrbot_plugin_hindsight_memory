@@ -1,6 +1,7 @@
 """插件 WebUI 控制台的聚合逻辑与 HTTP 适配测试。"""
 
 import json
+from dataclasses import replace
 
 from astrbot_plugin_hindsight_memory.core.console import MemoryConsole
 from astrbot_plugin_hindsight_memory.core.web_console import (
@@ -121,6 +122,23 @@ class FakeMemory:
     async def sync_once(self, *, trigger: str = "手动") -> SyncOutcome:
         self.sync_triggers.append(trigger)
         return self.outcome
+
+
+class FakeSettings:
+    """记录表单提交并按简单规则更新配置。"""
+
+    def __init__(self, config: HindsightConfig) -> None:
+        self.config = config
+        self.payloads: list[dict] = []
+
+    def update_from_form(self, payload):
+        self.payloads.append(dict(payload))
+        self.config = replace(
+            self.config,
+            host=payload.get("hindsight_host", self.config.host),
+            token="" if payload.get("clear_token") else self.config.token,
+        )
+        return self.config
 
 
 def make_request(query: str = "") -> PluginRequest:
@@ -259,6 +277,61 @@ async def test_sync_returns_structured_summary_and_uses_console_trigger() -> Non
     assert data["outcome"]["batches"] == 1
 
 
+async def test_settings_never_expose_token_and_trigger_plugin_reload() -> None:
+    memory = FakeMemory()
+    settings = FakeSettings(replace(memory.config, token="secret-token"))
+    reloads = 0
+
+    async def reload_plugin():
+        nonlocal reloads
+        reloads += 1
+        return True, None
+
+    console = MemoryConsole(
+        memory,
+        FakeStore([]),
+        settings=settings,
+        reload_plugin=reload_plugin,
+    )
+
+    snapshot = await console.settings()
+    assert snapshot["available"] is True
+    assert snapshot["token_configured"] is True
+    assert snapshot["values"]["hindsight_host"] == "localhost"
+    assert "secret-token" not in json.dumps(snapshot)
+
+    result = await console.save_settings({"hindsight_host": "new-host"})
+
+    assert result["saved"] is True
+    assert result["reloaded"] is True
+    assert result["restart_required"] is False
+    assert result["settings"]["values"]["hindsight_host"] == "new-host"
+    assert settings.payloads == [{"hindsight_host": "new-host"}]
+    assert reloads == 1
+
+
+async def test_settings_save_without_reload_reports_manual_restart() -> None:
+    memory = FakeMemory()
+    settings = FakeSettings(memory.config)
+
+    async def reload_plugin():
+        return False, "旧版 AstrBot 不支持"
+
+    console = MemoryConsole(
+        memory,
+        FakeStore([]),
+        settings=settings,
+        reload_plugin=reload_plugin,
+    )
+
+    result = await console.save_settings({})
+
+    assert result["saved"] is True
+    assert result["reloaded"] is False
+    assert result["restart_required"] is True
+    assert result["reload_error"] == "旧版 AstrBot 不支持"
+
+
 async def test_web_api_registers_routes_and_validates_record_filters() -> None:
     class RecordingContext:
         def __init__(self) -> None:
@@ -280,6 +353,8 @@ async def test_web_api_registers_routes_and_validates_record_filters() -> None:
         (f"/{PLUGIN_NAME}/records", ["GET"]),
         (f"/{PLUGIN_NAME}/health", ["GET"]),
         (f"/{PLUGIN_NAME}/sync", ["POST"]),
+        (f"/{PLUGIN_NAME}/settings", ["GET"]),
+        (f"/{PLUGIN_NAME}/settings", ["POST"]),
     ]
 
     with bind_request_context(make_request("status=9")):

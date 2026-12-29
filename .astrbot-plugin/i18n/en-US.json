@@ -88,6 +88,45 @@
         "load_failed": "Failed to load console data. Please try again.",
         "health_failed": "Connection test failed. Please try again.",
         "close": "Dismiss notice"
+      },
+      "settings": {
+        "button": "Settings",
+        "title": "Plugin settings",
+        "subtitle": "Settings are stored in the plugin's custom config.json and the plugin reloads automatically after saving.",
+        "loading": "Loading settings…",
+        "saving": "Saving…",
+        "close": "Close settings",
+        "cancel": "Cancel",
+        "save": "Save settings",
+        "note": "Stored in the plugin's own config file; saved tokens are never displayed.",
+        "load_failed": "Failed to load settings. Please try again.",
+        "saved_reloaded": "Settings saved and the plugin was reloaded.",
+        "saved_reload_required": "Settings saved. Reload the plugin manually to apply them.",
+        "saved_reload_failed": "Settings saved, but automatic reload failed: {error}",
+        "save_failed": "Failed to save settings: {error}",
+        "sections": {
+          "connection": "Hindsight connection",
+          "sync": "Sync settings",
+          "recall": "Recall settings",
+          "identity": "Memory display names"
+        },
+        "fields": {
+          "host": "Service address",
+          "port": "Port",
+          "bank": "Memory bank ID",
+          "token": "Auth token (optional)",
+          "token_configured": "Configured",
+          "token_missing": "Not configured",
+          "token_placeholder_keep": "Leave blank to keep the current token",
+          "token_placeholder_set": "Entering a value replaces the current token",
+          "clear_token": "Clear the configured token",
+          "batch": "Batch character limit (500–50000)",
+          "daily": "Daily catch-up time",
+          "recall_quantity": "Recall item cap (1–30)",
+          "recall_tokens": "Recall token budget (200–4000)",
+          "user": "User display name (optional)",
+          "ai": "AI display name (optional)"
+        }
       }
     }
   }

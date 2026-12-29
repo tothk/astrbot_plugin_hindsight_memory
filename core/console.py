@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -42,6 +42,8 @@ class MemoryConsole:
         store,
         *,
         persona_name_resolver: Callable[[str], str] | None = None,
+        settings=None,
+        reload_plugin: Callable[[], Awaitable[tuple[bool, str | None]]] | None = None,
     ) -> None:
         """初始化。
 
@@ -50,10 +52,14 @@ class MemoryConsole:
             store: 提供只读统计与分页查询的数据库管理器。
             persona_name_resolver: 可选的人格显示名解析器；取不到时回退到
                 persona_id，再回退到空串。
+            settings: 提供 ``config`` 与 ``update_from_form`` 的自定义配置管理器。
+            reload_plugin: 保存设置后触发插件重载的异步回调，返回是否成功与错误。
         """
         self._memory = memory
         self._store = store
         self._persona_name_resolver = persona_name_resolver
+        self._settings = settings
+        self._reload_plugin = reload_plugin
 
     def _persona_name(self, persona_id: str) -> str:
         """取人格显示名；解析失败不影响统计本身。"""
@@ -267,4 +273,67 @@ class MemoryConsole:
             "latency_ms": round((time.perf_counter() - started) * 1000),
             "error": error,
             "detail": detail,
+        }
+
+    @staticmethod
+    def _settings_snapshot(config) -> dict:
+        """把配置整理成设置面板可编辑的数据，永不返回 Token 明文。"""
+        return {
+            "available": True,
+            "token_configured": bool(config.token),
+            "values": {
+                "hindsight_host": config.host,
+                "hindsight_port": config.port,
+                "hindsight_bank_id": config.bank_id,
+                "sync_batch_chars": config.batch_chars,
+                "sync_daily_time": config.daily_time,
+                "recall_memory_quantity": config.recall_quantity,
+                "recall_max_tokens": config.recall_max_tokens,
+                "user_nickname": config.user_nickname,
+                "llm_nickname": config.llm_nickname,
+            },
+        }
+
+    async def settings(self) -> dict:
+        """读取自定义配置文件中的当前设置。
+
+        Returns:
+            设置表单数据；没有自定义配置管理器时返回 ``available=False``。
+        """
+        if self._settings is None:
+            return {"available": False, "token_configured": False, "values": {}}
+        return self._settings_snapshot(self._settings.config)
+
+    async def save_settings(self, payload) -> dict:
+        """校验、保存设置，并尝试在线重载插件使其立即生效。
+
+        Args:
+            payload: 设置面板提交的键值对象。
+
+        Returns:
+            保存结果：是否已保存、是否已重载、是否需要手动重载及更新后的设置。
+
+        Raises:
+            ValueError: 设置字段非法。
+            RuntimeError: 当前没有可用的自定义配置管理器。
+        """
+        if self._settings is None:
+            raise RuntimeError("当前没有可用的自定义配置管理器")
+        updated = await asyncio.to_thread(self._settings.update_from_form, payload)
+
+        reloaded = False
+        reload_error = ""
+        if self._reload_plugin is not None:
+            try:
+                reloaded, error = await self._reload_plugin()
+                reload_error = error or ""
+            except Exception as exc:
+                reload_error = str(exc)
+        return {
+            "ok": True,
+            "saved": True,
+            "reloaded": bool(reloaded),
+            "restart_required": not bool(reloaded),
+            "reload_error": reload_error,
+            "settings": self._settings_snapshot(updated),
         }

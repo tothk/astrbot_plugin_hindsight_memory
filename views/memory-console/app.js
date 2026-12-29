@@ -16,6 +16,11 @@ if (!bridge) {
     loading: false,
     syncing: false,
     healthLoading: false,
+    settingsOpen: false,
+    settingsLoading: false,
+    settingsSaving: false,
+    settingsData: null,
+    settingsPreviousFocus: null,
     noticeTimer: null,
   };
 
@@ -117,6 +122,8 @@ if (!bridge) {
     setText("next-btn", t("pagination.next", "Next"));
     setText("notice-close", "×");
     $("notice-close").setAttribute("aria-label", t("notice.close", "Dismiss"));
+    setText("settings-btn-label", t("settings.button", "Settings"));
+    applySettingsTranslations();
 
     renderHealth();
     if (state.overview) {
@@ -124,6 +131,171 @@ if (!bridge) {
       populatePersonaFilter();
     }
     renderRecords();
+  }
+
+  function applySettingsTranslations() {
+    setText("settings-eyebrow", t("eyebrow", "Hindsight Memory"));
+    setText("settings-title", t("settings.title", "Plugin settings"));
+    setText("settings-subtitle", t("settings.subtitle", ""));
+    setText("settings-connection-title", t("settings.sections.connection", "Hindsight connection"));
+    setText("settings-sync-title", t("settings.sections.sync", "Sync settings"));
+    setText("settings-recall-title", t("settings.sections.recall", "Recall settings"));
+    setText("settings-identity-title", t("settings.sections.identity", "Memory display names"));
+    setText("settings-host-label", t("settings.fields.host", "Service address"));
+    setText("settings-port-label", t("settings.fields.port", "Port"));
+    setText("settings-bank-label", t("settings.fields.bank", "Memory bank ID"));
+    setText("settings-token-label", t("settings.fields.token", "Auth token (optional)"));
+    setText("settings-clear-token-label", t("settings.fields.clear_token", "Clear token"));
+    setText("settings-batch-label", t("settings.fields.batch", "Batch character limit"));
+    setText("settings-daily-label", t("settings.fields.daily", "Daily catch-up time"));
+    setText("settings-recall-quantity-label", t("settings.fields.recall_quantity", "Recall item cap"));
+    setText("settings-recall-tokens-label", t("settings.fields.recall_tokens", "Recall token budget"));
+    setText("settings-user-label", t("settings.fields.user", "User display name"));
+    setText("settings-ai-label", t("settings.fields.ai", "AI display name"));
+    setText("settings-note", t("settings.note", ""));
+    setText("settings-cancel-label", t("settings.cancel", "Cancel"));
+    setText("settings-save-label", state.settingsSaving ? t("settings.saving", "Saving…") : t("settings.save", "Save settings"));
+    setText("settings-close", "×");
+    $("settings-close").setAttribute("aria-label", t("settings.close", "Close settings"));
+    updateSettingsTokenState();
+  }
+
+  function updateSettingsTokenState() {
+    const configured = Boolean(state.settingsData?.token_configured);
+    setText(
+      "settings-token-state",
+      configured
+        ? t("settings.fields.token_configured", "Configured")
+        : t("settings.fields.token_missing", "Not configured"),
+    );
+    const tokenInput = $("settings-token");
+    const clearCheckbox = $("settings-clear-token");
+    tokenInput.placeholder = configured
+      ? t("settings.fields.token_placeholder_keep", "Leave blank to keep the current token")
+      : t("settings.fields.token_placeholder_set", "Entering a value replaces the current token");
+    clearCheckbox.disabled = !configured || state.settingsSaving;
+    tokenInput.disabled = clearCheckbox.checked || state.settingsSaving;
+  }
+
+  function showSettingsError(message) {
+    const element = $("settings-error");
+    element.textContent = message || "";
+    element.hidden = !message;
+  }
+
+  function populateSettings(data) {
+    state.settingsData = data;
+    const values = data.values || {};
+    $("settings-host").value = values.hindsight_host ?? "";
+    $("settings-port").value = values.hindsight_port ?? "";
+    $("settings-bank").value = values.hindsight_bank_id ?? "";
+    $("settings-batch").value = values.sync_batch_chars ?? "";
+    $("settings-daily").value = values.sync_daily_time ?? "";
+    $("settings-recall-quantity").value = values.recall_memory_quantity ?? "";
+    $("settings-recall-tokens").value = values.recall_max_tokens ?? "";
+    $("settings-user").value = values.user_nickname ?? "";
+    $("settings-ai").value = values.llm_nickname ?? "";
+    $("settings-token").value = "";
+    $("settings-clear-token").checked = false;
+    showSettingsError("");
+    updateSettingsTokenState();
+  }
+
+  async function loadSettings() {
+    state.settingsLoading = true;
+    updateButtons();
+    try {
+      const data = await bridge.apiGet("settings");
+      if (!data?.available) {
+        throw new Error(t("settings.load_failed", "Failed to load settings."));
+      }
+      populateSettings(data);
+      $("settings-host").focus();
+    } catch (error) {
+      console.error(error);
+      showSettingsError(t("settings.load_failed", "Failed to load settings."));
+    } finally {
+      state.settingsLoading = false;
+      updateButtons();
+    }
+  }
+
+  function openSettings() {
+    if (state.settingsOpen) {
+      return;
+    }
+    state.settingsPreviousFocus = document.activeElement;
+    state.settingsOpen = true;
+    showSettingsError("");
+    $("settings-modal").hidden = false;
+    document.body.classList.add("modal-open");
+    loadSettings();
+  }
+
+  function closeSettings(force = false) {
+    if (state.settingsSaving && !force) {
+      return;
+    }
+    state.settingsOpen = false;
+    $("settings-modal").hidden = true;
+    document.body.classList.remove("modal-open");
+    showSettingsError("");
+    if (state.settingsPreviousFocus && typeof state.settingsPreviousFocus.focus === "function") {
+      state.settingsPreviousFocus.focus();
+    }
+    state.settingsPreviousFocus = null;
+  }
+
+  async function handleSettingsSave(event) {
+    event.preventDefault();
+    if (state.settingsSaving) {
+      return;
+    }
+    showSettingsError("");
+    const payload = {
+      hindsight_host: $("settings-host").value.trim(),
+      hindsight_port: Number($("settings-port").value),
+      hindsight_token: $("settings-token").value,
+      clear_token: $("settings-clear-token").checked,
+      hindsight_bank_id: $("settings-bank").value.trim(),
+      sync_batch_chars: Number($("settings-batch").value),
+      sync_daily_time: $("settings-daily").value,
+      recall_memory_quantity: Number($("settings-recall-quantity").value),
+      recall_max_tokens: Number($("settings-recall-tokens").value),
+      user_nickname: $("settings-user").value,
+      llm_nickname: $("settings-ai").value,
+    };
+
+    state.settingsSaving = true;
+    updateButtons();
+    applySettingsTranslations();
+    try {
+      const result = await bridge.apiPost("settings", payload);
+      state.settingsSaving = false;
+      closeSettings(true);
+      if (result.reloaded) {
+        showNotice(t("settings.saved_reloaded", "Settings saved and plugin reloaded."));
+      } else if (result.reload_error) {
+        showNotice(
+          fmt("settings.saved_reload_failed", { error: result.reload_error }),
+          true,
+        );
+      } else {
+        showNotice(t("settings.saved_reload_required", "Settings saved. Reload the plugin to apply."));
+      }
+      await Promise.all([loadAll(), checkHealth()]);
+    } catch (error) {
+      console.error(error);
+      showSettingsError(
+        fmt("settings.save_failed", {
+          error: error?.message || "unknown",
+        }),
+      );
+    } finally {
+      state.settingsSaving = false;
+      updateButtons();
+      applySettingsTranslations();
+    }
   }
 
   function renderHealth() {
@@ -373,12 +545,22 @@ if (!bridge) {
     setText("refresh-label", state.loading ? t("refreshing", "Refreshing…") : t("refresh", "Refresh"));
     setText("sync-label", state.syncing ? t("syncing", "Syncing…") : t("sync", "Sync now"));
     setText(
+      "settings-save-label",
+      state.settingsSaving ? t("settings.saving", "Saving…") : t("settings.save", "Save settings"),
+    );
+    setText(
       "health-label",
       state.healthLoading ? t("health.testing", "Testing…") : t("health.test", "Test connection"),
     );
     $("refresh-btn").disabled = state.loading;
     $("sync-btn").disabled = state.syncing;
+    $("settings-btn").disabled = state.settingsLoading || state.settingsSaving;
+    $("settings-save").disabled = state.settingsSaving
+      || state.settingsLoading
+      || !state.settingsData;
+    $("settings-cancel").disabled = state.settingsSaving;
     $("health-btn").disabled = state.healthLoading;
+    updateSettingsTokenState();
     if (state.records) {
       $("prev-btn").disabled = state.loading || state.records.page <= 1;
       $("next-btn").disabled = state.loading || state.records.page >= state.records.pages;
@@ -540,6 +722,21 @@ if (!bridge) {
     $("sync-btn").addEventListener("click", handleSync);
     $("health-btn").addEventListener("click", () => checkHealth(true));
     $("notice-close").addEventListener("click", hideNotice);
+    $("settings-btn").addEventListener("click", openSettings);
+    $("settings-close").addEventListener("click", () => closeSettings());
+    $("settings-cancel").addEventListener("click", () => closeSettings());
+    $("settings-form").addEventListener("submit", handleSettingsSave);
+    $("settings-clear-token").addEventListener("change", updateSettingsTokenState);
+    $("settings-modal").addEventListener("click", (event) => {
+      if (event.target === $("settings-modal")) {
+        closeSettings();
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && state.settingsOpen) {
+        closeSettings();
+      }
+    });
 
     $("filter-persona").addEventListener("change", async (event) => {
       state.persona = event.target.value === "__all__" ? null : event.target.value;
