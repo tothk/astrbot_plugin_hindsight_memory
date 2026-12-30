@@ -17,6 +17,7 @@ from astrbot_plugin_hindsight_memory.db.migrations import (
     MIGRATIONS,
     run_migrations,
 )
+from astrbot_plugin_hindsight_memory.db.migrations.v3_to_v4 import sql_v3_to_v4
 from astrbot_plugin_hindsight_memory.db.models.sql_model_manager import SqlModelManager
 from sqlalchemy import create_engine, text
 
@@ -232,6 +233,37 @@ def test_migration_step_is_idempotent(workdir):
     engine.dispose()
 
 
+def test_v3_ai_profiles_require_confirmation_after_upgrade(workdir):
+    """v3 没有确认状态，升级后现有档案必须等待用户重新保存记忆库。"""
+    db_file = workdir / "v3-profile.db"
+    engine = _make_engine(db_file)
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "CREATE TABLE aiprofile ("
+            "id INTEGER NOT NULL PRIMARY KEY, "
+            "ai_id TEXT NOT NULL DEFAULT '', "
+            "platform_id TEXT NOT NULL DEFAULT '', "
+            "platform_name TEXT NOT NULL DEFAULT '', "
+            "bot_id TEXT NOT NULL DEFAULT '', "
+            "persona_id TEXT NOT NULL DEFAULT 'default', "
+            "bank_id TEXT NOT NULL DEFAULT '', "
+            "created_at TEXT NOT NULL DEFAULT '', "
+            "updated_at TEXT NOT NULL DEFAULT ''"
+            ")"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO aiprofile (ai_id, bank_id) VALUES ('ai-1', 'old-bank')"
+        )
+        sql_v3_to_v4(conn)
+        sql_v3_to_v4(conn)
+        row = conn.exec_driver_sql(
+            "SELECT bank_id, bank_confirmed FROM aiprofile"
+        ).one()
+    engine.dispose()
+
+    assert tuple(row) == ("old-bank", 0)
+
+
 def test_downgrade_is_refused(workdir):
     """库版本比插件新时直接报错，而不是拿旧代码去读新结构。"""
     db_file = workdir / "future.db"
@@ -286,6 +318,7 @@ def test_legacy_is_stamped_as_baseline_not_latest(workdir):
     assert "bank_id" in _read_columns(db_file)
     assert "bank_id" in _read_columns(db_file, "syncoperation")
     assert "aiprofile" in _read_tables(db_file)
+    assert "bank_confirmed" in _read_columns(db_file, "aiprofile")
 
 
 def test_registry_covers_every_version():

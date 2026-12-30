@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import Engine, desc, event, func, update
+from sqlalchemy import Engine, desc, event, func, or_, update
 from sqlalchemy.exc import IntegrityError
 
 # select 必须用 sqlmodel 的：它返回 SelectOfScalar，Session.exec 才会自动
@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, create_engine, select
 
 from ...config.plugin_paths import PluginPaths
-from ...hindsight.ids import new_uuid7
+from ...hindsight.ids import content_hash, new_uuid7
 from ...hindsight.plugin_config import DEFAULT_BANK_ID
 from ..migrations import run_migrations
 from .models import (
@@ -94,6 +94,7 @@ class SqlModelManager:
             "bank_id": "TEXT NOT NULL DEFAULT ''",
         }
         expected_ops = {"bank_id": "TEXT NOT NULL DEFAULT ''"}
+        expected_profiles = {"bank_confirmed": "BOOLEAN NOT NULL DEFAULT 0"}
         with self._engine.begin() as conn:
             existing_raw = {
                 row[1] for row in conn.exec_driver_sql("PRAGMA table_info(rawmessage)")
@@ -119,6 +120,15 @@ class SqlModelManager:
                 )
                 if self._log is not None:
                     self._log.info(f"数据库补列: syncoperation.{column}")
+            existing_profiles = {
+                row[1] for row in conn.exec_driver_sql("PRAGMA table_info(aiprofile)")
+            }
+            for column, ddl in expected_profiles.items():
+                if column in existing_profiles:
+                    continue
+                conn.exec_driver_sql(f"ALTER TABLE aiprofile ADD COLUMN {column} {ddl}")
+                if self._log is not None:
+                    self._log.info(f"数据库补列: aiprofile.{column}")
 
     def _backfill_legacy_bank(self, legacy_bank_id: str) -> None:
         """Give pre-multi-AI rows and operations the legacy shared bank ID.
@@ -254,6 +264,7 @@ class SqlModelManager:
                 bot_id=bot_id,
                 persona_id=persona_id,
                 bank_id=new_uuid7(),
+                bank_confirmed=False,
                 created_at=now,
                 updated_at=now,
             )
@@ -296,6 +307,7 @@ class SqlModelManager:
                 bot_id=bot_id,
                 persona_id=persona_id,
                 bank_id=wanted_bank,
+                bank_confirmed=True,
                 created_at=now,
                 updated_at=now,
             )
@@ -314,7 +326,7 @@ class SqlModelManager:
             return list(session.exec(statement))
 
     def update_ai_bank(self, ai_id: str, bank_id: str) -> AIProfile:
-        """Change an AI's future bank and reroute its pending local rows."""
+        """Confirm or change an AI's bank and reroute its pending local rows."""
         wanted = bank_id.strip()
         if not wanted:
             raise ValueError("记忆库 ID 不能为空")
@@ -325,26 +337,45 @@ class SqlModelManager:
             ).first()
             if profile is None:
                 raise ValueError("AI 记忆库不存在")
-            if profile.bank_id == wanted:
-                return profile
-            duplicate = session.exec(
-                select(AIProfile).where(
-                    AIProfile.bank_id == wanted, AIProfile.ai_id != ai_id
+            if profile.bank_id != wanted:
+                duplicate = session.exec(
+                    select(AIProfile).where(
+                        AIProfile.bank_id == wanted, AIProfile.ai_id != ai_id
+                    )
+                ).first()
+                if duplicate is not None:
+                    raise ValueError("该记忆库 ID 已被其他 AI 使用")
+                pending = list(
+                    session.exec(
+                        select(RawMessage).where(
+                            RawMessage.ai_id == ai_id,
+                            RawMessage.flushed == FLUSHED_PENDING,
+                        )
+                    )
                 )
-            ).first()
-            if duplicate is not None:
-                raise ValueError("该记忆库 ID 已被其他 AI 使用")
-            profile.bank_id = wanted
+                target_hashes = set(
+                    session.exec(
+                        select(RawMessage.content_hash).where(
+                            RawMessage.bank_id == wanted
+                        )
+                    ).all()
+                )
+                for row in pending:
+                    new_hash = content_hash(
+                        row.document_id, row.role, row.raw_message, wanted
+                    )
+                    if new_hash in target_hashes:
+                        # The target bank already has this exact message.
+                        session.delete(row)
+                        continue
+                    row.bank_id = wanted
+                    row.content_hash = new_hash
+                    target_hashes.add(new_hash)
+                    session.add(row)
+                profile.bank_id = wanted
+            profile.bank_confirmed = True
             profile.updated_at = now
             session.add(profile)
-            session.execute(
-                update(RawMessage)
-                .where(
-                    RawMessage.ai_id == ai_id,
-                    RawMessage.flushed == FLUSHED_PENDING,
-                )
-                .values(bank_id=wanted)
-            )
             try:
                 session.commit()
             except IntegrityError as exc:
@@ -368,6 +399,52 @@ class SqlModelManager:
             }
         )
 
+    @staticmethod
+    def _deliverable_filter():
+        """Filter records that may be sent: legacy rows or configured AI rows."""
+        confirmed_ai_ids = select(AIProfile.ai_id).where(
+            AIProfile.bank_confirmed.is_(True)
+        )
+        return or_(
+            RawMessage.ai_id == "",
+            RawMessage.ai_id.in_(confirmed_ai_ids),
+        )
+
+    def list_sync_bank_ids(self) -> list[str]:
+        """Return banks that may be synced or reconciled now.
+
+        An unconfirmed profile's bank is excluded even if it has pending rows
+        or operations. A confirmed profile's bank is included even when empty
+        so startup can ensure the remote bank exists.
+        """
+        confirmed_banks = select(AIProfile.bank_id).where(
+            AIProfile.bank_confirmed.is_(True)
+        )
+        pending_banks = (
+            select(RawMessage.bank_id)
+            .where(
+                RawMessage.flushed == FLUSHED_PENDING,
+                self._deliverable_filter(),
+            )
+            .distinct()
+        )
+        unconfirmed_banks = select(AIProfile.bank_id).where(
+            AIProfile.bank_confirmed.is_(False)
+        )
+        operation_banks = (
+            select(SyncOperation.bank_id)
+            .where(
+                SyncOperation.status != "completed",
+                ~SyncOperation.bank_id.in_(unconfirmed_banks),
+            )
+            .distinct()
+        )
+        with Session(self._engine, expire_on_commit=False) as session:
+            values: list[str] = []
+            for statement in (confirmed_banks, pending_banks, operation_banks):
+                values.extend(session.exec(statement).all())
+        return sorted({str(value) for value in values if value})
+
     def list_unflushed(
         self, limit: int = 1000, *, bank_id: str | None = None
     ) -> list[RawMessage]:
@@ -378,6 +455,8 @@ class SqlModelManager:
 
         只取 ``FLUSHED_PENDING``：``FLUSHED_ENQUEUED`` 的行已经提交过、
         正在等服务端确认，再投一次会在文档末尾重复追加。
+        另外只返回旧记录（``ai_id`` 为空）或所属 AI 已在设置中配置的记录；
+        未配置 AI 的记录继续留在本地，但不会进入投递队列。
 
         Args:
             limit: 最多取多少条，防止积压过多时一次性读进内存。默认值与
@@ -387,7 +466,10 @@ class SqlModelManager:
         Returns:
             尚未提交的记录列表，按 id 升序；没有则返回空列表。
         """
-        statement = select(RawMessage).where(RawMessage.flushed == FLUSHED_PENDING)
+        statement = select(RawMessage).where(
+            RawMessage.flushed == FLUSHED_PENDING,
+            self._deliverable_filter(),
+        )
         if bank_id is not None:
             statement = statement.where(RawMessage.bank_id == bank_id)
         statement = statement.order_by(RawMessage.id).limit(limit)
@@ -434,6 +516,8 @@ class SqlModelManager:
         与状态变更是同一条 UPDATE 完成的，所以在语句层面就是原子的。这一点
         比进程内的锁更强——别的 ``sync_once``、另一个 AstrBot 实例、乃至手工
         打开的 sqlite 客户端，都拿不到同一批行的写锁。
+        认领条件还包括「旧记录或所属 AI 已配置」，因此未配置 AI 的记录即使
+        被直接交给同步层也不会被提交。
 
         为什么必须这么判：调用方（以及主动写入那条路径）是「先写库、后获锁
         再投递」，两者之间敞着一个窗口，每日补投、手动指令、别的会话的积压
@@ -464,6 +548,7 @@ class SqlModelManager:
                 .where(
                     RawMessage.id.in_(wanted),
                     RawMessage.flushed == FLUSHED_PENDING,
+                    self._deliverable_filter(),
                 )
                 .values(
                     flushed=FLUSHED_ENQUEUED,

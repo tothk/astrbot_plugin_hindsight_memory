@@ -61,6 +61,8 @@ class AIProfile(PBaseModel, table=True):
     bot_id: str = Field(default="")
     persona_id: str = Field(default="default")
     bank_id: str = Field(default="", index=True, unique=True)
+    # 自动发现只会建档，不激活投递；用户在设置中确认或修改记忆库后才置为 True。
+    bank_confirmed: bool = Field(default=False)
     created_at: str = Field(default="")
     updated_at: str = Field(default="")
 

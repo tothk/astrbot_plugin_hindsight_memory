@@ -202,15 +202,17 @@ class MemoryService:
             self._log.error(f"启动补投异常: {e}")
 
     async def _known_banks(self) -> list[str]:
-        """Return the legacy base bank plus every registered AI bank."""
+        """Return the legacy base bank plus every bank that may be active."""
         banks = {self._config.bank_id}
-        list_banks = getattr(self._store, "list_bank_ids", None)
+        list_banks = getattr(self._store, "list_sync_bank_ids", None)
+        if not callable(list_banks):
+            list_banks = getattr(self._store, "list_bank_ids", None)
         if callable(list_banks):
             try:
                 values = await asyncio.to_thread(list_banks)
                 banks.update(str(value) for value in values if value)
             except Exception as exc:
-                self._log.warning(f"读取记忆库列表失败，仅检查主库: {exc}")
+                self._log.warning(f"读取可同步记忆库列表失败，仅检查主库: {exc}")
         return sorted(banks)
 
     async def _ensure_banks(self) -> None:

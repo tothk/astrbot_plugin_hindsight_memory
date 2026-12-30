@@ -60,8 +60,15 @@ class FakeSelf:
 
 
 class FakeRegistry:
+    def __init__(self, bank_confirmed: bool = True) -> None:
+        self.bank_confirmed = bank_confirmed
+
     async def ensure_for_event(self, event, persona_id):
-        return SimpleNamespace(ai_id="ai-1", bank_id="bank-ai-1")
+        return SimpleNamespace(
+            ai_id="ai-1",
+            bank_id="bank-ai-1",
+            bank_confirmed=self.bank_confirmed,
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -102,6 +109,17 @@ class TestInjectsIntoUserMessage:
         await call_hook(FakeMemory(), FakeEvent(), req)
 
         assert req.extra_user_content_parts[0]._no_save is True
+
+    async def test_unconfigured_ai_skips_recall(self) -> None:
+        memory = FakeMemory()
+        req = build_request()
+        fake_self = FakeSelf(memory)
+        fake_self._ai_registry = FakeRegistry(bank_confirmed=False)
+
+        await HindsightMemory.on_llm_request(fake_self, FakeEvent(), req)
+
+        assert memory.queries == []
+        assert req.extra_user_content_parts == []
 
     async def test_system_prompt_is_left_untouched(self) -> None:
         # system_prompt 是上下文第 0 条，改它会让整条前缀缓存失效。

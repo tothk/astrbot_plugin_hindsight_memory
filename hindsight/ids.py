@@ -1,7 +1,8 @@
-"""Identifier helpers shared by the memory storage layer."""
+"""Identifier and fingerprint helpers shared by the memory storage layer."""
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 import time
 import uuid
@@ -27,3 +28,22 @@ def new_uuid7() -> str:
         | (random_bits & ((1 << 62) - 1))
     )
     return str(uuid.UUID(int=value))
+
+
+def content_hash(document_id: str, role: str, text: str, bank_id: str = "") -> str:
+    """Compute the deduplication fingerprint of one raw message.
+
+    Args:
+        document_id: Document identifier, containing the date and session.
+        role: Speaker side, ``"user"`` or ``"llm"``.
+        text: Message body.
+        bank_id: Memory bank identifier; legacy rows pass an empty string to
+            preserve their original fingerprint.
+
+    Returns:
+        A hexadecimal SHA-256 digest.
+    """
+    raw = f"{document_id}\x1f{role}\x1f{text}"
+    if bank_id:
+        raw += f"\x1f{bank_id}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()

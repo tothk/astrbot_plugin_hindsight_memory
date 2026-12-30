@@ -86,14 +86,32 @@ class MultiBankSync:
 
     async def _bank_ids(self) -> list[str]:
         banks = {self._primary_bank_id}
-        list_banks = getattr(self._store, "list_bank_ids", None)
+        list_banks = getattr(self._store, "list_sync_bank_ids", None)
+        if not callable(list_banks):
+            list_banks = getattr(self._store, "list_bank_ids", None)
         if callable(list_banks):
             try:
                 values = await asyncio.to_thread(list_banks)
                 banks.update(str(value) for value in values if value)
             except Exception as exc:
-                self._log.warning(f"读取 AI 记忆库列表失败，仅同步主库: {exc}")
+                self._log.warning(f"读取可同步 AI 记忆库列表失败，仅同步主库: {exc}")
         return sorted(banks)
+
+    async def _confirmed_ai_ids(self) -> set[str] | None:
+        """Return explicitly configured AI IDs, or None if unavailable."""
+        lister = getattr(self._store, "list_ai_profiles", None)
+        if not callable(lister):
+            return None
+        try:
+            profiles = await asyncio.to_thread(lister)
+        except Exception as exc:
+            self._log.warning(f"读取 AI 配置状态失败，跳过显式投递检查: {exc}")
+            return None
+        return {
+            profile.ai_id
+            for profile in profiles
+            if getattr(profile, "bank_confirmed", False)
+        }
 
     def _sync_for_bank(self, bank_id: str) -> HindsightSync:
         return HindsightSync(
@@ -127,6 +145,17 @@ class MultiBankSync:
 
     async def submit_records(self, records) -> SyncOutcome:
         """Submit explicitly supplied records, grouped by their bank."""
+        records = list(records)
+        confirmed_ai_ids = await self._confirmed_ai_ids()
+        if confirmed_ai_ids is not None:
+            records = [
+                record
+                for record in records
+                if not getattr(record, "ai_id", "") or record.ai_id in confirmed_ai_ids
+            ]
+        if not records:
+            return SyncOutcome()
+
         groups: dict[str, list] = {}
         for record in records:
             bank_id = getattr(record, "bank_id", "") or self._primary_bank_id

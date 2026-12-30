@@ -5,13 +5,13 @@
 """
 
 import asyncio
-import hashlib
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
 
 from ..db.models.models import RawMessage
+from ..hindsight.ids import content_hash
 
 # 只为类型注解导入，运行时不需要真正加载 SqlModelManager，
 # 避免本模块被导入时顺带拉起引擎相关的依赖。
@@ -182,33 +182,6 @@ def resolve_bot_id(self_id: str, platform_id: str) -> str:
     if not self_id or self_id == "unknown_selfid":
         return platform_id
     return self_id
-
-
-def content_hash(document_id: str, role: str, text: str, bank_id: str = "") -> str:
-    """计算一条记录的去重指纹。
-
-    纳入"消息本身"的属性：同一天同一会话（document_id）、说话方（role）、
-    正文（text）和记忆库（bank_id）。时间与人格刻意排除——message_sent_time
-    是写入时刻，重写同一事件会得到不同的秒数，纳入后去重永远不会命中；
-    不同 AI 属于不同记忆库，因此必须把 bank_id 纳入，避免甲 AI 说过的话
-    把乙 AI 同样的一句话判成重复。
-
-    代价：同一天同一会话里两段完全相同的正文会被判为重复而丢弃。
-
-    Args:
-        document_id: 文档标识，含日期与会话。
-        role: 说话方，"user" 或 "llm"。
-        text: 消息正文。
-        bank_id: 记忆库标识；旧记录为空串时保持旧指纹不变。
-
-    Returns:
-        十六进制的 sha256 摘要。
-    """
-    # 用 \x1f（ASCII 单元分隔符）拼接，避免字段内容自身含分隔符时产生歧义。
-    raw = f"{document_id}\x1f{role}\x1f{text}"
-    if bank_id:
-        raw += f"\x1f{bank_id}"
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def build_raw_message(

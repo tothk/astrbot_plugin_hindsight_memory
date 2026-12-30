@@ -105,6 +105,7 @@ class FakeStore:
         ):
             raise ValueError("该记忆库 ID 已被其他 AI 使用")
         profile.bank_id = wanted
+        profile.bank_confirmed = True
         return profile
 
     def count_operations_by_status(self):
@@ -224,6 +225,7 @@ def make_profile(
     bot_id: str = "bot-1",
     persona_id: str = "fish",
     bank_id: str = "bank-1",
+    bank_confirmed: bool = True,
 ):
     return SimpleNamespace(
         ai_id=ai_id,
@@ -232,6 +234,7 @@ def make_profile(
         bot_id=bot_id,
         persona_id=persona_id,
         bank_id=bank_id,
+        bank_confirmed=bank_confirmed,
     )
 
 
@@ -282,6 +285,7 @@ async def test_overview_aggregates_totals_ai_profiles_and_operations() -> None:
             bot_id="bot-cat",
             persona_id="cat",
             bank_id="bank-cat",
+            bank_confirmed=False,
         ),
     ]
     console = MemoryConsole(
@@ -314,6 +318,7 @@ async def test_overview_aggregates_totals_ai_profiles_and_operations() -> None:
     assert [item["ai_id"] for item in data["ai_profiles"]] == ["fish-ai", "cat-ai"]
     assert [item["persona_name"] for item in data["ai_profiles"]] == ["鱼", "猫猫"]
     assert data["ai_profiles"][0]["bank_id"] == "bank-fish"
+    assert [item["bank_confirmed"] for item in data["ai_profiles"]] == [True, False]
     assert data["ai_profiles"][0]["total"] == 2
     assert data["legacy"] == {
         "total": 1,
@@ -327,7 +332,8 @@ async def test_overview_aggregates_totals_ai_profiles_and_operations() -> None:
 
 async def test_create_and_update_ai_bank_api() -> None:
     store = FakeStore([])
-    console = MemoryConsole(FakeMemory(), store)
+    memory = FakeMemory()
+    console = MemoryConsole(memory, store)
 
     created = await console.create_ai_profile(
         {
@@ -341,8 +347,11 @@ async def test_create_and_update_ai_bank_api() -> None:
     scope = build_ai_scope("qq-1", "QQ", "bot-1", "fish")
     assert created["ai_id"] == scope.ai_id
     assert created["bank_id"] == "bank-created"
+    assert created["bank_confirmed"] is True
     updated = await console.update_ai_bank(created["ai_id"], "custom-bank")
     assert updated["bank_id"] == "custom-bank"
+    assert updated["bank_confirmed"] is True
+    assert memory.sync_triggers == ["AI 记忆库配置"]
     profiles = await console.list_ai_profiles()
     assert profiles[0]["bank_id"] == "custom-bank"
 

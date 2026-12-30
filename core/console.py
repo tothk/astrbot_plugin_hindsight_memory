@@ -86,6 +86,7 @@ class MemoryConsole:
             "persona_id": profile.persona_id,
             "persona_name": self._persona_name(profile.persona_id),
             "bank_id": profile.bank_id,
+            "bank_confirmed": bool(getattr(profile, "bank_confirmed", False)),
         }
 
     async def overview(self) -> dict:
@@ -416,6 +417,12 @@ class MemoryConsole:
         profile = await asyncio.to_thread(
             self._store.update_ai_bank, str(ai_id or "").strip(), str(bank_id or "")
         )
+        # 配置已落库，立即尝试投递该 AI 此前的本地积压；同步失败由服务层
+        # 转成结果摘要并记日志，不能让已保存的配置看起来像保存失败。
+        try:
+            await self._memory.sync_once(trigger="AI 记忆库配置")
+        except Exception:
+            pass
         return self._profile_dict(profile)
 
     async def save_settings(self, payload) -> dict:

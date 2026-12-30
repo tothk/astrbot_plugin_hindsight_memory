@@ -275,6 +275,8 @@ class HindsightMemory(Star):
         )
         if profile is None:
             return
+        if not profile.bank_confirmed:
+            return
         memory = await self._memory.recall_for(text, bank_id=profile.bank_id)
         if not memory:
             return
@@ -331,6 +333,8 @@ class HindsightMemory(Star):
         )
         if profile is None:
             return "暂时无法读取这条记忆，请稍后再试。"
+        if not profile.bank_confirmed:
+            return "当前 AI 还没有在设置中配置记忆库，暂时无法检索记忆。"
         memory = await self._memory.recall_for(query, bank_id=profile.bank_id)
         if not memory:
             return "没有找到相关的记忆。"
@@ -420,6 +424,12 @@ class HindsightMemory(Star):
             return "这些内容和已有记录重复，没有新的记忆需要写入。"
 
         saved = len(result.rows)
+
+        if not profile.bank_confirmed:
+            return (
+                f"已先将 {saved} 条内容记录到本地。"
+                "当前 AI 还没有在设置中配置记忆库，配置后会自动投递。"
+            )
 
         # 只投递刚写进去的这几行，不是库里所有积压，也不触发对账——
         # 模型说「我记住了」，就应该只对这几句负责。

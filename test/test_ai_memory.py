@@ -24,7 +24,7 @@ from astrbot_plugin_hindsight_memory.db.models.sql_model_manager import (
     SqlModelManager,
 )
 from astrbot_plugin_hindsight_memory.hindsight.client import RetainResult
-from astrbot_plugin_hindsight_memory.hindsight.ids import new_uuid7
+from astrbot_plugin_hindsight_memory.hindsight.ids import content_hash, new_uuid7
 from astrbot_plugin_hindsight_memory.hindsight.multi_sync import MultiBankSync
 from astrbot_plugin_hindsight_memory.hindsight.plugin_config import DEFAULT_BANK_ID
 
@@ -197,6 +197,7 @@ async def test_registry_reuses_profile_for_same_ai(sql) -> None:
 
     assert first.ai_id == scope.ai_id
     assert first.bank_id == second.bank_id
+    assert first.bank_confirmed is False
     assert uuid.UUID(first.bank_id).version == 7
     assert [profile.ai_id for profile in sql.list_ai_profiles()] == [scope.ai_id]
 
@@ -216,10 +217,23 @@ def test_update_ai_bank_only_reroutes_pending_rows(sql) -> None:
     updated = sql.update_ai_bank("ai-a", "custom-bank-a")
 
     assert updated.bank_id == "custom-bank-a"
+    assert updated.bank_confirmed is True
     rows = {row.raw_message: row for row in sql.list_recent_messages(limit=10)}
     assert rows["待投递"].bank_id == "custom-bank-a"
     assert rows["已入队"].bank_id == old_bank
     assert rows["已完成"].bank_id == old_bank
+    assert rows["待投递"].content_hash == content_hash(
+        rows["待投递"].document_id,
+        rows["待投递"].role,
+        rows["待投递"].raw_message,
+        "custom-bank-a",
+    )
+    assert rows["已入队"].content_hash == content_hash(
+        rows["已入队"].document_id,
+        rows["已入队"].role,
+        rows["已入队"].raw_message,
+        old_bank,
+    )
     assert {row.ai_id for row in rows.values()} == {"ai-a"}
 
     with pytest.raises(ValueError, match="其他 AI"):
@@ -227,6 +241,29 @@ def test_update_ai_bank_only_reroutes_pending_rows(sql) -> None:
     with pytest.raises(ValueError, match="不能为空"):
         sql.update_ai_bank("ai-a", "   ")
     assert sql.update_ai_bank("ai-a", "custom-bank-a").bank_id == "custom-bank-a"
+
+
+def test_explicit_profile_creation_is_confirmed(sql) -> None:
+    profile = sql.create_ai_profile("ai-explicit", "qq-1", "QQ", "bot-1", "fish")
+
+    assert profile.bank_confirmed is True
+    assert sql.list_sync_bank_ids() == [profile.bank_id]
+
+
+def test_update_to_bank_with_same_message_drops_duplicate_pending(sql) -> None:
+    profile = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a", "fish")
+    sql.insert_many(
+        [
+            make_raw("同一句话", bank_id=profile.bank_id, ai_id="ai-a"),
+            make_raw("同一句话", bank_id=DEFAULT_BANK_ID),
+        ]
+    )
+
+    updated = sql.update_ai_bank("ai-a", DEFAULT_BANK_ID)
+
+    assert updated.bank_confirmed is True
+    rows = sql.list_recent_messages(limit=10)
+    assert [(row.bank_id, row.ai_id) for row in rows] == [(DEFAULT_BANK_ID, "")]
 
 
 def test_same_text_in_different_banks_is_not_deduplicated(sql) -> None:
@@ -267,11 +304,44 @@ def test_reopening_store_backfills_legacy_operation_bank(paths, log) -> None:
     ]
 
 
+async def test_unconfigured_ai_holds_records_until_confirmed(sql, log) -> None:
+    profile = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a", "fish")
+    sql.insert_many([make_raw("等待配置", bank_id=profile.bank_id, ai_id="ai-a")])
+    client = RecordingClient()
+    sync = MultiBankSync(
+        sql,
+        client,
+        primary_bank_id=DEFAULT_BANK_ID,
+        max_chars=5000,
+        log=log,
+    )
+
+    held = await sync.run(limit=100)
+
+    assert held.flushed == 0
+    assert client.retain_calls == []
+    assert sql.list_unflushed(limit=10) == []
+    assert sql.count_by_flushed() == {FLUSHED_PENDING: 1}
+    assert profile.bank_id not in sql.list_sync_bank_ids()
+
+    confirmed = sql.update_ai_bank("ai-a", profile.bank_id)
+
+    assert confirmed.bank_id == profile.bank_id
+    assert confirmed.bank_confirmed is True
+    assert sql.list_sync_bank_ids() == [profile.bank_id]
+    delivered = await sync.run(limit=100)
+    assert delivered.flushed == 1
+    assert [bank for bank, _ in client.retain_calls] == [profile.bank_id]
+    assert sql.count_by_flushed() == {FLUSHED_ENQUEUED: 1}
+
+
 async def test_multi_bank_sync_routes_records_and_reconciles_each_bank(
     sql, log
 ) -> None:
     first = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a", "fish")
     second = sql.ensure_ai_profile("ai-b", "qq-2", "QQ", "bot-b", "cat")
+    sql.update_ai_bank("ai-a", first.bank_id)
+    sql.update_ai_bank("ai-b", second.bank_id)
     sql.insert_many(
         [
             make_raw("甲的记忆", bank_id=first.bank_id, ai_id="ai-a"),
@@ -308,6 +378,8 @@ async def test_multi_bank_sync_routes_records_and_reconciles_each_bank(
 async def test_multi_bank_submit_records_groups_explicit_rows_by_bank(sql, log) -> None:
     first = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a", "fish")
     second = sql.ensure_ai_profile("ai-b", "qq-2", "QQ", "bot-b", "cat")
+    sql.update_ai_bank("ai-a", first.bank_id)
+    sql.update_ai_bank("ai-b", second.bank_id)
     rows = sql.insert_many(
         [
             make_raw("甲刚刚说的话", bank_id=first.bank_id, ai_id="ai-a"),

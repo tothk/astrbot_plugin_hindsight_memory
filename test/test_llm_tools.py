@@ -122,6 +122,9 @@ class FakeSelf:
 
 
 class FakeRegistry:
+    def __init__(self, bank_confirmed: bool = True) -> None:
+        self.bank_confirmed = bank_confirmed
+
     async def ensure_for_event(self, event, persona_id):
         return SimpleNamespace(
             ai_id="ai-1",
@@ -130,6 +133,7 @@ class FakeRegistry:
             bot_id="bot-1",
             persona_id=persona_id or "default",
             bank_id="bank-ai-1",
+            bank_confirmed=self.bank_confirmed,
         )
 
 
@@ -208,6 +212,16 @@ class TestPrivateChatOnly:
 
 
 class TestProactiveRecall:
+    async def test_unconfigured_ai_skips_remote_recall(self) -> None:
+        memory = FakeMemory()
+        fake = make_self(memory)
+        fake._ai_registry = FakeRegistry(bank_confirmed=False)
+
+        result = await HindsightMemory.proactive_recall(fake, FakeEvent(), "还记得吗")
+
+        assert memory.queries == []
+        assert "还没有在设置中配置记忆库" in result
+
     async def test_returns_memory_text_for_the_model(self) -> None:
         fake = make_self()
 
@@ -245,6 +259,22 @@ class TestProactiveRecall:
 
 
 class TestProactiveRetain:
+    async def test_unconfigured_ai_records_locally_without_submitting(self) -> None:
+        memory = FakeMemory()
+        recorder = FakeRecorder()
+        fake = make_self(memory, recorder)
+        fake._ai_registry = FakeRegistry(bank_confirmed=False)
+
+        result = await HindsightMemory.proactive_retain(
+            fake, FakeEvent(), ["我答应明天提醒你"]
+        )
+
+        assert len(recorder.batches) == 1
+        assert recorder.batches[0][0].raw_message == "我答应明天提醒你"
+        assert memory.sync_calls == []
+        assert "记录到本地" in result
+        assert "配置后会自动投递" in result
+
     async def test_all_lines_are_saved_in_one_batch(self) -> None:
         memory = FakeMemory()
         recorder = FakeRecorder()
