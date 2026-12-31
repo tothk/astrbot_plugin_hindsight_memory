@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Sequence
 from datetime import datetime
 
@@ -43,6 +44,10 @@ class SqlModelManager:
         """
         db_file = plugin_paths.sqlitedb_dir / self._DB_FILENAME
         self._log = log
+        # Switching a bank and claiming pending rows both read and rewrite the
+        # same row ownership/state. Serialize them in-process; the bank_id
+        # predicate in mark_enqueued also protects against external writers.
+        self._bank_switch_lock = threading.Lock()
         self._engine: Engine = create_engine(
             f"sqlite:///{db_file.as_posix()}",
             # astrbot 的钩子可能在不同线程里跑，关掉同线程检查
@@ -326,6 +331,11 @@ class SqlModelManager:
         wanted = bank_id.strip()
         if not wanted:
             raise ValueError("记忆库 ID 不能为空")
+        with self._bank_switch_lock:
+            return self._update_ai_bank_locked(ai_id, wanted)
+
+    def _update_ai_bank_locked(self, ai_id: str, wanted: str) -> AIProfile:
+        """Apply a bank change while holding the bank-switch lock."""
         now = datetime.now().astimezone().isoformat(timespec="seconds")
         with Session(self._engine, expire_on_commit=False) as session:
             profile = session.exec(
@@ -512,6 +522,8 @@ class SqlModelManager:
         与状态变更是同一条 UPDATE 完成的，所以在语句层面就是原子的。这一点
         比进程内的锁更强——别的 ``sync_once``、另一个 AstrBot 实例、乃至手工
         打开的 sqlite 客户端，都拿不到同一批行的写锁。
+        传入 ``bank_id`` 时还要求记录仍属于该记忆库：同步开始读库与认领之间
+        若发生了记忆库切换，已经移走的记录不会被重新认领并提交到旧库。
         认领条件还包括「旧记录或所属 AI 已配置」，因此未配置 AI 的记录即使
         被直接交给同步层也不会被提交。
 
@@ -538,15 +550,44 @@ class SqlModelManager:
         if not wanted:
             return []
 
+        with self._bank_switch_lock:
+            ordered = self._mark_enqueued_locked(
+                wanted,
+                operation_id=operation_id,
+                error=error,
+                bank_id=bank_id,
+            )
+        if not ordered:
+            return []
+
+        if self._log is not None:
+            skipped = len(wanted) - len(ordered)
+            suffix = f"，跳过 {skipped} 条已被其它同步轮次认领" if skipped else ""
+            self._log.info(
+                f"已认领 {len(ordered)} 条记录 → operation={operation_id} "
+                f"batch={batch_key or '-'}{suffix}"
+            )
+        return ordered
+
+    def _mark_enqueued_locked(
+        self,
+        wanted: list[int],
+        *,
+        operation_id: str,
+        error: str,
+        bank_id: str,
+    ) -> list[int]:
+        """Claim rows while holding the bank-switch lock."""
         with Session(self._engine) as session:
+            statement = update(RawMessage).where(
+                RawMessage.id.in_(wanted),
+                RawMessage.flushed == FLUSHED_PENDING,
+                self._deliverable_filter(),
+            )
+            if bank_id:
+                statement = statement.where(RawMessage.bank_id == bank_id)
             statement = (
-                update(RawMessage)
-                .where(
-                    RawMessage.id.in_(wanted),
-                    RawMessage.flushed == FLUSHED_PENDING,
-                    self._deliverable_filter(),
-                )
-                .values(
+                statement.values(
                     flushed=FLUSHED_ENQUEUED,
                     # 归属与状态在同一条 UPDATE 里写下：对账时按归属回写，
                     # 不必再靠 id 区间反推（区间会串到别的批次）。
@@ -586,14 +627,6 @@ class SqlModelManager:
                 )
             )
             session.commit()
-
-        if self._log is not None:
-            skipped = len(wanted) - len(ordered)
-            suffix = f"，跳过 {skipped} 条已被其它同步轮次认领" if skipped else ""
-            self._log.info(
-                f"已认领 {len(ordered)} 条记录 → operation={operation_id} "
-                f"batch={batch_key or '-'}{suffix}"
-            )
         return ordered
 
     def pending_operations(

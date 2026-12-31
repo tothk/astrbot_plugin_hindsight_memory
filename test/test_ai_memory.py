@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import threading
 import uuid
 from datetime import datetime
 from types import SimpleNamespace
@@ -25,8 +27,12 @@ from astrbot_plugin_hindsight_memory.db.models.sql_model_manager import (
 )
 from astrbot_plugin_hindsight_memory.hindsight.client import RetainResult
 from astrbot_plugin_hindsight_memory.hindsight.ids import content_hash, new_uuid7
-from astrbot_plugin_hindsight_memory.hindsight.multi_sync import MultiBankSync
+from astrbot_plugin_hindsight_memory.hindsight.multi_sync import (
+    BankScopedStore,
+    MultiBankSync,
+)
 from astrbot_plugin_hindsight_memory.hindsight.plugin_config import DEFAULT_BANK_ID
+from astrbot_plugin_hindsight_memory.hindsight.sync import HindsightSync
 
 from astrbot.core.platform import MessageType
 
@@ -371,6 +377,63 @@ async def test_multi_bank_sync_routes_records_and_reconciles_each_bank(
     assert {bank for bank, _ in client.status_calls} == expected_banks
     assert not sql.list_unflushed(limit=10)
     assert sql.count_by_flushed() == {FLUSHED_DONE: 3}
+
+
+async def test_bank_switch_between_read_and_claim_keeps_record_in_new_bank(
+    sql, log
+) -> None:
+    """同步读出旧库后、认领前切换记忆库，不能把记录提交到旧库。"""
+    profile = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a")
+    old_bank = profile.bank_id
+    sql.update_ai_bank("ai-a", old_bank)
+    new_bank = "bank-switched"
+    [row] = sql.insert_many(
+        [make_raw("切换前读到的消息", bank_id=old_bank, ai_id="ai-a")]
+    )
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    class PausingStore(BankScopedStore):
+        def mark_enqueued(self, ids, **kwargs):
+            entered.set()
+            if not release.wait(timeout=5):
+                raise TimeoutError("test timed out waiting to release claim")
+            return super().mark_enqueued(ids, **kwargs)
+
+    client = RecordingClient()
+    sync = HindsightSync(
+        PausingStore(sql, old_bank),
+        client,
+        bank_id=old_bank,
+        max_chars=5000,
+        log=log,
+    )
+
+    task = asyncio.create_task(sync.submit(limit=100))
+    try:
+        # 读取已经完成，mark_enqueued 尚未进入真正的认领。
+        assert await asyncio.to_thread(entered.wait, 5)
+        sql.update_ai_bank("ai-a", new_bank)
+        release.set()
+        outcome = await task
+    finally:
+        release.set()
+        if not task.done():
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    assert outcome.ok
+    assert outcome.messages == 1
+    assert outcome.flushed == 0
+    assert client.retain_calls == []
+    assert sql.pending_operations() == []
+    rows = sql.list_recent_messages(limit=10)
+    assert len(rows) == 1
+    assert rows[0].id == row.id
+    assert rows[0].bank_id == new_bank
+    assert rows[0].flushed == FLUSHED_PENDING
 
 
 async def test_multi_bank_submit_records_groups_explicit_rows_by_bank(sql, log) -> None:
