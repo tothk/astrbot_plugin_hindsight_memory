@@ -550,6 +550,7 @@ async def test_web_api_registers_routes_and_validates_record_filters() -> None:
         (f"/{PLUGIN_NAME}/settings", ["POST"]),
         (f"/{PLUGIN_NAME}/ai-profiles", ["GET"]),
         (f"/{PLUGIN_NAME}/ai-profiles", ["POST"]),
+        (f"/{PLUGIN_NAME}/ai-catalog", ["GET"]),
         (f"/{PLUGIN_NAME}/ai-profiles/update", ["POST"]),
     ]
 

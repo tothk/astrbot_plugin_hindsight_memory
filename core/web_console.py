@@ -50,6 +50,12 @@ class ConsoleWebAPI:
             ("ai-profiles", self.list_ai_profiles, ["GET"], "List AI banks"),
             ("ai-profiles", self.create_ai_profile, ["POST"], "Create AI bank"),
             (
+                "ai-catalog",
+                self.list_ai_catalog,
+                ["GET"],
+                "List robot and persona settings",
+            ),
+            (
                 "ai-profiles/update",
                 self.update_ai_profile,
                 ["POST"],
@@ -148,6 +154,14 @@ class ConsoleWebAPI:
             items = await self._console.list_ai_profiles()
         except Exception as exc:
             return self._error("读取 AI 记忆库失败", exc)
+        return json_response({"items": items})
+
+    async def list_ai_catalog(self):
+        """Return every robot/persona pair with its memory-bank state."""
+        try:
+            items = await self._console.ai_catalog()
+        except Exception as exc:
+            return self._error("读取 AI 设置目录失败", exc)
         return json_response({"items": items})
 
     async def create_ai_profile(self):

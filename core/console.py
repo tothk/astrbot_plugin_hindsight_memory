@@ -45,6 +45,7 @@ class MemoryConsole:
         persona_name_resolver: Callable[[str], str] | None = None,
         settings=None,
         reload_plugin: Callable[[], Awaitable[tuple[bool, str | None]]] | None = None,
+        ai_candidates: Callable[[list], list[dict]] | None = None,
     ) -> None:
         """初始化。
 
@@ -55,12 +56,14 @@ class MemoryConsole:
                 persona_id，再回退到空串。
             settings: 提供 ``config`` 与 ``update_from_form`` 的自定义配置管理器。
             reload_plugin: 保存设置后触发插件重载的异步回调，返回是否成功与错误。
+            ai_candidates: 返回所有机器人账号与人格候选的回调。
         """
         self._memory = memory
         self._store = store
         self._persona_name_resolver = persona_name_resolver
         self._settings = settings
         self._reload_plugin = reload_plugin
+        self._ai_candidates = ai_candidates
 
     def _persona_name(self, persona_id: str) -> str:
         """取人格显示名；解析失败不影响统计本身。"""
@@ -341,6 +344,61 @@ class MemoryConsole:
     async def list_ai_profiles(self) -> list[dict]:
         """Return all registered AI profiles and their current memory banks."""
         return await self._ai_profiles_payload()
+
+    @staticmethod
+    def _catalog_profile(profile) -> dict:
+        """Build a catalog entry for a profile missing from platform discovery."""
+        return {
+            "ai_id": profile.ai_id,
+            "platform_id": profile.platform_id,
+            "platform_name": profile.platform_name or profile.platform_id,
+            "bot_id": profile.bot_id,
+            "account_hint": "",
+            "persona_id": profile.persona_id,
+            "persona_name": profile.persona_id,
+        }
+
+    async def ai_catalog(self) -> list[dict]:
+        """Return every robot/persona pair enriched with its memory-bank state."""
+        profiles = await asyncio.to_thread(self._store.list_ai_profiles)
+        candidates: list[dict] = []
+        if callable(self._ai_candidates):
+            try:
+                candidates = list(self._ai_candidates(profiles) or [])
+            except Exception:
+                candidates = []
+        items: dict[str, dict] = {}
+        for candidate in candidates:
+            if not isinstance(candidate, dict) or not candidate.get("ai_id"):
+                continue
+            items[str(candidate["ai_id"])] = dict(candidate)
+
+        profiles_by_id = {profile.ai_id: profile for profile in profiles}
+        for profile in profiles:
+            item = items.get(profile.ai_id)
+            if item is None:
+                item = self._catalog_profile(profile)
+                items[profile.ai_id] = item
+            item["platform_id"] = profile.platform_id
+            item["platform_name"] = profile.platform_name or item.get(
+                "platform_name", profile.platform_id
+            )
+            item["bot_id"] = profile.bot_id
+            item["persona_id"] = profile.persona_id
+            item["persona_name"] = profile.persona_id
+            item["has_profile"] = True
+            item["bank_id"] = profile.bank_id
+            item["bank_confirmed"] = bool(getattr(profile, "bank_confirmed", False))
+
+        for ai_id, item in items.items():
+            if ai_id not in profiles_by_id:
+                item["has_profile"] = False
+                item["bank_id"] = ""
+                item["bank_confirmed"] = False
+
+        ordered = [profile.ai_id for profile in profiles if profile.ai_id in items]
+        ordered.extend(sorted(ai_id for ai_id in items if ai_id not in profiles_by_id))
+        return [items[ai_id] for ai_id in ordered]
 
     async def create_ai_profile(self, payload) -> dict:
         """Register an AI identity and give it a UUIDv7 bank by default.

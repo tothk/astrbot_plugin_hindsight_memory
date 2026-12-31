@@ -8,17 +8,22 @@ if (!bridge) {
   const state = {
     page: 1,
     pageSize: 20,
-    persona: null,
+    aiFilter: null,
     status: null,
     overview: null,
     records: null,
+    catalog: [],
+    selectedAiId: null,
+    dismissedLegacyBankId: null,
     health: null,
     loading: false,
     syncing: false,
     healthLoading: false,
     settingsOpen: false,
+    settingsTab: "ai",
     settingsLoading: false,
     settingsSaving: false,
+    aiSettingsSaving: false,
     settingsData: null,
     settingsPreviousFocus: null,
     noticeTimer: null,
@@ -41,6 +46,17 @@ if (!bridge) {
     if (element) {
       element.textContent = value;
     }
+  }
+
+  function makeElement(tag, className, text) {
+    const element = document.createElement(tag);
+    if (className) {
+      element.className = className;
+    }
+    if (text !== undefined && text !== null) {
+      element.textContent = text;
+    }
+    return element;
   }
 
   function statusKey(status) {
@@ -75,15 +91,159 @@ if (!bridge) {
     }
   }
 
-  function makeElement(tag, className, text) {
-    const element = document.createElement(tag);
-    if (className) {
-      element.className = className;
+  function platformTypeLabel(platform) {
+    const keys = {
+      qq_official: "platform.qq_official",
+      qq_official_webhook: "platform.qq_official_webhook",
+      aiocqhttp: "platform.aiocqhttp",
+    };
+    const key = keys[platform];
+    return key ? t(key, platform || "—") : platform || "—";
+  }
+
+  function platformShort(item) {
+    return platformTypeLabel(item?.platform_name || item?.platform_id || "");
+  }
+
+  function platformFull(item) {
+    const short = platformShort(item);
+    if (item?.platform_id && item.platform_id !== short) {
+      return `${short} · ${item.platform_id}`;
     }
-    if (text !== undefined && text !== null) {
-      element.textContent = text;
+    return short;
+  }
+
+  function botDisplay(item) {
+    if (item?.account_hint) {
+      return `${t("identity.account", "Account")} ${item.account_hint}`;
     }
-    return element;
+    return item?.bot_id || "—";
+  }
+
+  function personaDisplay(item) {
+    const personaId = item?.persona_id || "";
+    if (!personaId) {
+      return t("ai_banks.unknown", "Unidentified persona");
+    }
+    if (personaId === "default") {
+      return `${t("identity.default_persona", "Default persona")} (default)`;
+    }
+    const name = item?.persona_name || personaId;
+    return name === personaId ? personaId : `${name} (${personaId})`;
+  }
+
+  function profileAsCatalogItem(profile) {
+    return {
+      ai_id: profile.ai_id,
+      platform_id: profile.platform_id || "",
+      platform_name: profile.platform_name || profile.platform_id || "",
+      bot_id: profile.bot_id || "",
+      account_hint: "",
+      persona_id: profile.persona_id || "",
+      persona_name: profile.persona_name || profile.persona_id || "",
+      has_profile: true,
+      bank_id: profile.bank_id || "",
+      bank_confirmed: Boolean(profile.bank_confirmed),
+    };
+  }
+
+  function catalogItem(aiId) {
+    return state.catalog.find((item) => item.ai_id === aiId) || null;
+  }
+
+  function ensureCatalogItem(profile) {
+    let item = catalogItem(profile.ai_id);
+    if (item) {
+      item.has_profile = true;
+      item.bank_id = profile.bank_id || item.bank_id || "";
+      item.bank_confirmed = Boolean(profile.bank_confirmed);
+      return item;
+    }
+    item = profileAsCatalogItem(profile);
+    state.catalog.push(item);
+    return item;
+  }
+
+  function mergeCatalogWithProfiles(profiles) {
+    for (const profile of profiles || []) {
+      ensureCatalogItem(profile);
+    }
+  }
+
+  function selectedCatalogItem() {
+    return catalogItem(state.selectedAiId);
+  }
+
+  function legacyBankId() {
+    return state.overview?.legacy?.bank_id || state.overview?.server?.legacy_bank_id || "";
+  }
+
+  function contextOptionLabel(item) {
+    const parts = [personaDisplay(item), platformShort(item), botDisplay(item)];
+    if (!item.has_profile) {
+      parts.push(t("ai_banks.not_configured", "Not enabled"));
+    } else if (!item.bank_confirmed) {
+      parts.push(t("ai_banks.unconfigured", "Needs configuration"));
+    }
+    return parts.join(" · ");
+  }
+
+  function contextAiId() {
+    const stored = state.selectedAiId;
+    if (stored && catalogItem(stored)) {
+      return stored;
+    }
+    const withProfile = state.catalog.filter((item) => item.has_profile);
+    const pending = withProfile.find((item) => !item.bank_confirmed);
+    if (pending) {
+      return pending.ai_id;
+    }
+    if (withProfile.length) {
+      return withProfile[0].ai_id;
+    }
+    return state.catalog[0]?.ai_id || null;
+  }
+
+  function populateAiContextSelect() {
+    const select = $("ai-context");
+    if (!select) {
+      return;
+    }
+    select.replaceChildren();
+    if (!state.catalog.length) {
+      select.add(new Option(t("context.placeholder", "No robots or personas found"), ""));
+      select.disabled = true;
+      state.selectedAiId = null;
+      return;
+    }
+    select.disabled = false;
+    for (const item of state.catalog) {
+      select.add(new Option(contextOptionLabel(item), item.ai_id));
+    }
+    state.selectedAiId = contextAiId();
+    if (state.selectedAiId) {
+      select.value = state.selectedAiId;
+    }
+  }
+
+  function selectAiContext(aiId) {
+    if (!catalogItem(aiId)) {
+      return;
+    }
+    state.selectedAiId = aiId;
+    const select = $("ai-context");
+    if (select) {
+      select.value = aiId;
+    }
+    if (state.settingsOpen) {
+      renderAiSettings();
+    }
+  }
+
+  function selectProfileContext(profile) {
+    ensureCatalogItem(profile);
+    populateAiContextSelect();
+    selectAiContext(profile.ai_id);
   }
 
   function applyTranslations() {
@@ -92,10 +252,12 @@ if (!bridge) {
     setText("hero-eyebrow", t("eyebrow", "Hindsight Memory"));
     setText("hero-title", t("heading", "Memory Console"));
     setText("hero-subtitle", t("subtitle", ""));
+    setText("context-label", t("context.label", "Settings target"));
+    $("ai-context").setAttribute("aria-label", t("context.label", "Settings target"));
 
     setText("health-title", t("health.title", "Hindsight connection"));
     setText("health-label", t("health.test", "Test connection"));
-    setText("bank-title", t("bank.title", "Active memory bank"));
+    setText("bank-title", t("bank.title", "Legacy shared bank"));
     setText("batch-label", t("bank.batch", "Batch char limit"));
     setText("recall-label", t("bank.recall_quantity", "Recall item cap"));
     setText("tokens-label", t("bank.recall_tokens", "Recall token budget"));
@@ -106,11 +268,11 @@ if (!bridge) {
     setText("records-done-label", t("records.done", "Confirmed"));
     setText("operations-title", t("operations.title", "In-flight sync batches"));
     setText("operations-hint", t("operations.hint", ""));
-    setText("personas-title", t("personas.title", "AI memory partitions"));
-    setText("personas-subtitle", t("personas.subtitle", ""));
+    setText("ai-banks-title", t("ai_banks.title", "AI memory banks"));
+    setText("ai-banks-subtitle", t("ai_banks.subtitle", ""));
     setText("recent-title", t("recent.title", "Recent records"));
     setText("recent-subtitle", t("recent.subtitle", ""));
-    setText("filter-persona-label", t("recent.filter_persona", "AI"));
+    setText("filter-ai-label", t("recent.filter_ai", "AI"));
     setText("filter-status-label", t("recent.filter_status", "Delivery status"));
     setText("col-time", t("table.time", "Time"));
     setText("col-ai", t("table.ai", "AI"));
@@ -125,25 +287,41 @@ if (!bridge) {
     setText("settings-btn-label", t("settings.button", "Settings"));
     applySettingsTranslations();
 
+    populateStatusFilter();
+    populateAiContextSelect();
     renderHealth();
     if (state.overview) {
       renderOverview();
-      populatePersonaFilter();
+      populateAiFilter();
+    }
+    if (state.settingsOpen) {
+      renderAiSettings({ preserveBank: true });
     }
     renderRecords();
+    updateButtons();
+  }
+
+  function applyAiSettingsTranslations() {
+    setText("ai-settings-section-title", t("ai_settings.identity_title", "Selected AI"));
+    setText("ai-settings-bank-label", t("ai_settings.bank_label", "Memory bank ID"));
+    setText("ai-use-legacy-label", t("ai_settings.use_legacy", "Use legacy shared bank"));
+    setText("ai-settings-note", t("ai_settings.note", ""));
+    setText("ai-settings-cancel-label", t("ai_settings.cancel", "Close"));
+    updateAiSettingsLabels();
   }
 
   function applySettingsTranslations() {
     setText("settings-eyebrow", t("eyebrow", "Hindsight Memory"));
-    setText("settings-title", t("settings.title", "Plugin settings"));
-    setText("settings-subtitle", t("settings.subtitle", ""));
+    setText("settings-tab-ai-label", t("ai_settings.tab", "AI memory bank"));
+    setText("settings-tab-global-label", t("ai_settings.global_tab", "Global settings"));
     setText("settings-connection-title", t("settings.sections.connection", "Hindsight connection"));
     setText("settings-sync-title", t("settings.sections.sync", "Sync settings"));
     setText("settings-recall-title", t("settings.sections.recall", "Recall settings"));
     setText("settings-identity-title", t("settings.sections.identity", "Memory display names"));
     setText("settings-host-label", t("settings.fields.host", "Service address"));
     setText("settings-port-label", t("settings.fields.port", "Port"));
-    setText("settings-bank-label", t("settings.fields.bank", "Memory bank ID"));
+    setText("settings-bank-label", t("settings.fields.bank", "Legacy shared bank ID"));
+    setText("settings-bank-note", t("settings.fields.bank_note", "Only used by legacy shared records"));
     setText("settings-token-label", t("settings.fields.token", "Auth token (optional)"));
     setText("settings-clear-token-label", t("settings.fields.clear_token", "Clear token"));
     setText("settings-batch-label", t("settings.fields.batch", "Batch character limit"));
@@ -154,10 +332,47 @@ if (!bridge) {
     setText("settings-ai-label", t("settings.fields.ai", "AI display name"));
     setText("settings-note", t("settings.note", ""));
     setText("settings-cancel-label", t("settings.cancel", "Cancel"));
-    setText("settings-save-label", state.settingsSaving ? t("settings.saving", "Saving…") : t("settings.save", "Save settings"));
+    setText(
+      "settings-save-label",
+      state.settingsSaving
+        ? t("settings.saving", "Saving…")
+        : t("settings.save", "Save settings"),
+    );
     setText("settings-close", "×");
     $("settings-close").setAttribute("aria-label", t("settings.close", "Close settings"));
+    applyAiSettingsTranslations();
     updateSettingsTokenState();
+  }
+
+  function updateSettingsHeader() {
+    if (state.settingsTab === "ai") {
+      setText("settings-title", t("ai_settings.title", "AI memory settings"));
+      setText("settings-subtitle", t("ai_settings.subtitle", ""));
+    } else {
+      setText("settings-title", t("settings.title", "Plugin settings"));
+      setText("settings-subtitle", t("settings.subtitle", ""));
+    }
+  }
+
+  function updateAiSettingsLabels() {
+    const item = selectedCatalogItem();
+    let key = "ai_settings.save_update";
+    let fallback = "Save changes";
+    if (!item) {
+      key = "ai_settings.save_update";
+    } else if (!item.has_profile) {
+      key = "ai_settings.save_create";
+      fallback = "Create and enable";
+    } else if (!item.bank_confirmed) {
+      key = "ai_settings.save_confirm";
+      fallback = "Confirm and enable";
+    }
+    setText(
+      "ai-settings-save-label",
+      state.aiSettingsSaving
+        ? t("ai_settings.saving", "Saving…")
+        : t(key, fallback),
+    );
   }
 
   function updateSettingsTokenState() {
@@ -183,12 +398,18 @@ if (!bridge) {
     element.hidden = !message;
   }
 
+  function showAiSettingsError(message) {
+    const element = $("ai-settings-error");
+    element.textContent = message || "";
+    element.hidden = !message;
+  }
+
   function populateSettings(data) {
     state.settingsData = data;
     const values = data.values || {};
     $("settings-host").value = values.hindsight_host ?? "";
     $("settings-port").value = values.hindsight_port ?? "";
-    $("settings-bank").value = values.hindsight_bank_id ?? "";
+    $("settings-bank").value = values.hindsight_bank_id ?? data.legacy_bank_id ?? "";
     $("settings-batch").value = values.sync_batch_chars ?? "";
     $("settings-daily").value = values.sync_daily_time ?? "";
     $("settings-recall-quantity").value = values.recall_memory_quantity ?? "";
@@ -210,36 +431,176 @@ if (!bridge) {
         throw new Error(t("settings.load_failed", "Failed to load settings."));
       }
       populateSettings(data);
-      $("settings-host").focus();
+      if (state.settingsOpen) {
+        if (state.settingsTab === "ai") {
+          const input = $("ai-settings-bank");
+          if (input && !input.disabled) {
+            input.focus();
+          }
+        } else {
+          $("settings-host").focus();
+        }
+      }
     } catch (error) {
       console.error(error);
       showSettingsError(t("settings.load_failed", "Failed to load settings."));
+      if (state.settingsTab === "ai") {
+        showNotice(t("settings.load_failed", "Failed to load settings."), true);
+      }
     } finally {
       state.settingsLoading = false;
       updateButtons();
     }
   }
 
-  function openSettings() {
+  function appendSummaryRow(container, labelKey, fallback, value) {
+    const row = makeElement("div");
+    row.append(
+      makeElement("dt", "", t(labelKey, fallback)),
+      makeElement("dd", "", value || "—"),
+    );
+    container.append(row);
+  }
+
+  function renderAiSettings({ preserveBank = false } = {}) {
+    const container = $("ai-settings-summary");
+    const input = $("ai-settings-bank");
+    if (!container || !input) {
+      return;
+    }
+    const previous = input.value;
+    const item = selectedCatalogItem();
+    container.replaceChildren();
+    if (!item) {
+      container.append(
+        makeElement(
+          "div",
+          "empty-state",
+          t(
+            "ai_settings.empty",
+            "No robots or personas are available. Configure a platform and persona in AstrBot first.",
+          ),
+        ),
+      );
+      input.value = "";
+      input.placeholder = t("ai_settings.bank_placeholder_new", "Leave blank to generate a UUIDv7");
+      setText("ai-settings-status", "");
+      setText("ai-settings-pending", "");
+      updateAiSettingsLabels();
+      updateButtons();
+      return;
+    }
+
+    const statusKey = !item.has_profile
+      ? "ai_settings.status_missing"
+      : item.bank_confirmed
+        ? "ai_settings.status_configured"
+        : "ai_settings.status_unconfigured";
+    const statusFallback = !item.has_profile
+      ? "Not enabled"
+      : item.bank_confirmed
+        ? "Configured"
+        : "Needs configuration";
+    const statusText = t(statusKey, statusFallback);
+
+    input.value = preserveBank ? previous : item.bank_id || "";
+    input.placeholder = item.has_profile
+      ? t("ai_settings.bank_placeholder_keep", "Current memory bank ID")
+      : t("ai_settings.bank_placeholder_new", "Leave blank to generate a UUIDv7");
+    appendSummaryRow(container, "ai_settings.platform", "Platform instance", platformFull(item));
+    appendSummaryRow(container, "ai_settings.bot", "Robot account", botDisplay(item));
+    appendSummaryRow(container, "ai_settings.persona", "Persona", personaDisplay(item));
+    appendSummaryRow(container, "ai_settings.status", "Status", statusText);
+    setText("ai-settings-status", statusText);
+
+    const profile = (state.overview?.ai_profiles || []).find(
+      (entry) => entry.ai_id === item.ai_id,
+    );
+    const pending = profile?.pending ?? 0;
+    if (!item.has_profile) {
+      setText(
+        "ai-settings-pending",
+        t(
+          "ai_settings.pending_create",
+          "Saving creates this AI's profile. Its bank will be ready before the first message.",
+        ),
+      );
+    } else if (!item.bank_confirmed) {
+      setText(
+        "ai-settings-pending",
+        pending > 0
+          ? fmt(
+              "ai_settings.pending_unconfigured",
+              { pending },
+              "Local pending records: {pending}. They will be submitted after saving.",
+            )
+          : t(
+              "ai_settings.pending_unconfigured_none",
+              "This AI is recording locally and is not submitting to Hindsight yet.",
+            ),
+      );
+    } else {
+      setText(
+        "ai-settings-pending",
+        pending > 0
+          ? fmt(
+              "ai_settings.pending_configured",
+              { pending },
+              "Local pending records: {pending}. Saving will trigger a sync.",
+            )
+          : t(
+              "ai_settings.pending_configured_none",
+              "This AI is configured. Saving will trigger a sync.",
+            ),
+      );
+    }
+    updateAiSettingsLabels();
+    updateButtons();
+  }
+
+  function setSettingsTab(tab) {
+    state.settingsTab = tab === "global" ? "global" : "ai";
+    const showAi = state.settingsTab === "ai";
+    $("ai-settings-form").hidden = !showAi;
+    $("settings-form").hidden = showAi;
+    $("settings-tab-ai").classList.toggle("is-active", showAi);
+    $("settings-tab-global").classList.toggle("is-active", !showAi);
+    $("settings-tab-ai").setAttribute("aria-selected", String(showAi));
+    $("settings-tab-global").setAttribute("aria-selected", String(!showAi));
+    if (showAi) {
+      renderAiSettings();
+    }
+    updateSettingsHeader();
+    updateButtons();
+  }
+
+  function openSettings(tab = null) {
     if (state.settingsOpen) {
+      if (tab) {
+        setSettingsTab(tab);
+      }
       return;
     }
     state.settingsPreviousFocus = document.activeElement;
     state.settingsOpen = true;
     showSettingsError("");
+    showAiSettingsError("");
     $("settings-modal").hidden = false;
     document.body.classList.add("modal-open");
+    const target = tab || (selectedCatalogItem() ? "ai" : "global");
+    setSettingsTab(target);
     loadSettings();
   }
 
   function closeSettings(force = false) {
-    if (state.settingsSaving && !force) {
+    if ((state.settingsSaving || state.aiSettingsSaving) && !force) {
       return;
     }
     state.settingsOpen = false;
     $("settings-modal").hidden = true;
     document.body.classList.remove("modal-open");
     showSettingsError("");
+    showAiSettingsError("");
     if (state.settingsPreviousFocus && typeof state.settingsPreviousFocus.focus === "function") {
       state.settingsPreviousFocus.focus();
     }
@@ -252,6 +613,7 @@ if (!bridge) {
       return;
     }
     showSettingsError("");
+    showAiSettingsError("");
     const payload = {
       hindsight_host: $("settings-host").value.trim(),
       hindsight_port: Number($("settings-port").value),
@@ -281,7 +643,9 @@ if (!bridge) {
           true,
         );
       } else {
-        showNotice(t("settings.saved_reload_required", "Settings saved. Reload the plugin to apply."));
+        showNotice(
+          t("settings.saved_reload_required", "Settings saved. Reload the plugin to apply."),
+        );
       }
       await Promise.all([loadAll(), checkHealth()]);
     } catch (error) {
@@ -296,6 +660,69 @@ if (!bridge) {
       updateButtons();
       applySettingsTranslations();
     }
+  }
+
+  async function handleAiSettingsSave(event) {
+    event.preventDefault();
+    if (state.aiSettingsSaving) {
+      return;
+    }
+    showAiSettingsError("");
+    const item = selectedCatalogItem();
+    if (!item) {
+      showAiSettingsError(
+        t("ai_settings.no_selection", "Select a robot and persona first."),
+      );
+      return;
+    }
+    const bank = $("ai-settings-bank").value.trim();
+    if (item.has_profile && !bank) {
+      showAiSettingsError(t("ai_settings.bank_required", "Memory bank ID is required."));
+      $("ai-settings-bank").focus();
+      return;
+    }
+
+    state.aiSettingsSaving = true;
+    updateButtons();
+    let savedBank = bank;
+    try {
+      let result;
+      if (item.has_profile) {
+        result = await bridge.apiPost("ai-profiles/update", {
+          ai_id: item.ai_id,
+          bank_id: bank,
+        });
+      } else {
+        result = await bridge.apiPost("ai-profiles", {
+          platform_id: item.platform_id,
+          platform_name: item.platform_name,
+          bot_id: item.bot_id,
+          persona_id: item.persona_id,
+          bank_id: bank,
+        });
+      }
+      savedBank = result?.profile?.bank_id || bank;
+    } catch (error) {
+      console.error(error);
+      showAiSettingsError(
+        fmt("ai_settings.save_failed", {
+          error: error?.message || "unknown",
+        }),
+      );
+      return;
+    } finally {
+      state.aiSettingsSaving = false;
+      updateButtons();
+    }
+
+    closeSettings(true);
+    showNotice(
+      fmt(
+        item.has_profile ? "ai_settings.updated" : "ai_settings.created",
+        { bank: savedBank || "—" },
+      ),
+    );
+    await Promise.all([loadAll(), checkHealth()]);
   }
 
   function renderHealth() {
@@ -345,8 +772,8 @@ if (!bridge) {
     const totals = data.totals || {};
     const operations = data.operations || {};
 
-    setText("bank-id", server.bank_id || "—");
-    $("bank-id").title = server.bank_id || "";
+    setText("bank-id", server.legacy_bank_id || "—");
+    $("bank-id").title = server.legacy_bank_id || "";
     setText(
       "token-state",
       server.token_configured
@@ -372,84 +799,241 @@ if (!bridge) {
       }),
     );
 
-    const personas = data.personas || [];
-    setText("personas-count", fmt("personas.count", { count: personas.length }));
-    renderPersonas(personas);
+    renderAiBanks();
+    renderLegacyBanner();
     renderGenerated();
   }
 
-  function renderPersonas(personas) {
-    const container = $("personas-list");
-    container.replaceChildren();
-    if (!personas.length) {
-      container.append(makeElement("div", "empty-state", t("personas.empty", "No conversations yet.")));
-      return;
-    }
-    for (const persona of personas) {
-      const card = makeElement("article", "persona-card");
-      const top = makeElement("div", "persona-top");
-      const displayName = persona.persona_name || persona.persona_id || t("personas.unknown", "Unidentified persona");
-      const avatar = makeElement(
-        "span",
-        "persona-avatar",
-        Array.from(displayName)[0] || "?",
-      );
-      const titleWrap = makeElement("div");
-      titleWrap.style.minWidth = "0";
-      titleWrap.append(
-        makeElement("p", "persona-name", displayName),
-        makeElement("p", "persona-id", persona.persona_id || "—"),
-      );
-      top.append(avatar, titleWrap);
-
-      const count = makeElement("div", "persona-count");
-      count.append(
-        makeElement("strong", "", String(persona.total ?? 0)),
-        makeElement("span", "", t("personas.records_unit", "records")),
-      );
-
-      const meta = makeElement("div", "persona-meta");
-      for (const key of ["pending", "enqueued", "done"]) {
-        if ((persona[key] ?? 0) > 0) {
-          const chip = makeElement("span", `status-chip status-${key}`);
-          chip.append(
-            makeElement("i"),
-            document.createTextNode(`${t(`records.${key}`, key)} `),
-            makeElement("b", "", String(persona[key])),
-          );
-          meta.append(chip);
-        }
+  function appendStatusChips(container, counts) {
+    for (const key of ["pending", "enqueued", "done"]) {
+      if ((counts[key] ?? 0) > 0) {
+        const chip = makeElement("span", `status-chip status-${key}`);
+        chip.append(
+          makeElement("i"),
+          document.createTextNode(`${t(`records.${key}`, key)} `),
+          makeElement("b", "", String(counts[key])),
+        );
+        container.append(chip);
       }
-      card.append(top, count, meta);
-      container.append(card);
     }
   }
 
-  function populatePersonaFilter() {
-    const select = $("filter-persona");
+  function renderAiBankCard(profile) {
+    const item = catalogItem(profile.ai_id) || profileAsCatalogItem(profile);
+    const configured = Boolean(profile.bank_confirmed);
+    const card = makeElement(
+      "article",
+      `persona-card${configured ? "" : " is-unconfigured"}`,
+    );
+    const top = makeElement("div", "persona-top");
+    const displayName = personaDisplay(item);
+    const avatar = makeElement(
+      "span",
+      "persona-avatar",
+      Array.from(displayName)[0] || "?",
+    );
+    const titleWrap = makeElement("div", "persona-title");
+    titleWrap.append(
+      makeElement("p", "persona-name", displayName),
+      makeElement(
+        "p",
+        "persona-id",
+        `${platformShort(item)} · ${botDisplay(item)}`,
+      ),
+    );
+    const status = makeElement(
+      "span",
+      `pill persona-status${configured ? " is-ok" : " is-warn"}`,
+      configured
+        ? t("ai_banks.configured", "Configured")
+        : t("ai_banks.unconfigured", "Needs configuration"),
+    );
+    top.append(avatar, titleWrap, status);
+
+    const bankId = makeElement("code", "bank-id", profile.bank_id || "—");
+    bankId.title = profile.bank_id || "";
+    const count = makeElement("div", "persona-count");
+    count.append(
+      makeElement("strong", "", String(profile.total ?? 0)),
+      makeElement("span", "", t("ai_banks.records_unit", "records")),
+    );
+    const meta = makeElement("div", "persona-meta");
+    appendStatusChips(meta, profile);
+    const actions = makeElement("div", "card-actions");
+    const button = makeElement(
+      "button",
+      "btn btn-small",
+      t("ai_banks.settings_button", "Settings"),
+    );
+    button.type = "button";
+    button.addEventListener("click", () => {
+      selectProfileContext(profile);
+      openSettings("ai");
+    });
+    actions.append(button);
+    card.append(top, bankId, count, meta, actions);
+    return card;
+  }
+
+  function renderLegacyCard(legacy, server, profiles) {
+    const bankId = legacy.bank_id || server.legacy_bank_id || "";
+    const assigned = profiles.find((profile) => profile.bank_id === bankId);
+    const assignedItem = assigned
+      ? catalogItem(assigned.ai_id) || profileAsCatalogItem(assigned)
+      : null;
+    const card = makeElement("article", "persona-card legacy-card");
+    const top = makeElement("div", "persona-top");
+    const avatar = makeElement("span", "persona-avatar", "旧");
+    const titleWrap = makeElement("div", "persona-title");
+    titleWrap.append(
+      makeElement("p", "persona-name", t("ai_banks.legacy_title", "Legacy shared bank")),
+      makeElement(
+        "p",
+        "persona-id",
+        assignedItem
+          ? fmt(
+              "ai_banks.legacy_assigned",
+              { name: `${personaDisplay(assignedItem)} · ${platformShort(assignedItem)}` },
+              "Used by {name}",
+            )
+          : t("ai_banks.legacy_unassigned", "Not assigned to any AI"),
+      ),
+    );
+    const status = makeElement(
+      "span",
+      "pill persona-status",
+      t("ai_banks.legacy_badge", "Legacy"),
+    );
+    top.append(avatar, titleWrap, status);
+    const bank = makeElement("code", "bank-id", bankId || "—");
+    bank.title = bankId || "";
+    const count = makeElement("div", "persona-count");
+    count.append(
+      makeElement("strong", "", String(legacy.total ?? 0)),
+      makeElement("span", "", t("ai_banks.records_unit", "records")),
+    );
+    const meta = makeElement("div", "persona-meta");
+    appendStatusChips(meta, legacy);
+    const actions = makeElement("div", "card-actions");
+    const button = makeElement(
+      "button",
+      "btn btn-small",
+      assignedItem
+        ? t("ai_banks.settings_button", "Settings")
+        : t("ai_banks.legacy_configure", "Configure"),
+    );
+    button.type = "button";
+    button.addEventListener("click", () => {
+      if (assigned) {
+        selectProfileContext(assigned);
+      }
+      openSettings("ai");
+    });
+    actions.append(button);
+    card.append(top, bank, count, meta, actions);
+    return card;
+  }
+
+  function renderAiBanks() {
+    const data = state.overview;
+    const container = $("ai-banks-list");
+    if (!data || !container) {
+      return;
+    }
+    const profiles = data.ai_profiles || [];
+    const legacy = data.legacy || {};
+    const server = data.server || {};
+    container.replaceChildren();
+    setText("ai-banks-count", fmt("ai_banks.count", { count: profiles.length }));
+    let count = 0;
+    if ((legacy.total ?? 0) > 0) {
+      container.append(renderLegacyCard(legacy, server, profiles));
+      count += 1;
+    }
+    for (const profile of profiles) {
+      container.append(renderAiBankCard(profile));
+      count += 1;
+    }
+    if (!count) {
+      container.append(
+        makeElement(
+          "div",
+          "empty-state",
+          t(
+            "ai_banks.empty",
+            "No AI memory banks yet. A profile appears after an AI talks, or you can preconfigure one from the selector above.",
+          ),
+        ),
+      );
+    }
+  }
+
+  function renderLegacyBanner() {
+    const banner = $("legacy-banner");
+    const data = state.overview;
+    if (!banner || !data) {
+      return;
+    }
+    const legacy = data.legacy || {};
+    const profiles = data.ai_profiles || [];
+    const bankId = legacy.bank_id || data.server?.legacy_bank_id || "";
+    const assigned = profiles.some((profile) => profile.bank_id === bankId);
+    const show =
+      (legacy.total ?? 0) > 0 &&
+      !assigned &&
+      bankId &&
+      bankId !== state.dismissedLegacyBankId;
+    banner.hidden = !show;
+    if (!show) {
+      return;
+    }
+    setText("legacy-banner-title", t("legacy.title", "Legacy shared bank detected"));
+    setText(
+      "legacy-banner-text",
+      fmt(
+        "legacy.body",
+        { count: legacy.total ?? 0 },
+        "The legacy shared bank still holds {count} records. Choose it for the matching robot and persona in settings, or select a new bank. The legacy bank will be kept.",
+      ),
+    );
+    setText("legacy-banner-settings-label", t("legacy.action", "Open settings"));
+    setText("legacy-banner-dismiss-label", t("legacy.dismiss", "Dismiss"));
+  }
+
+  function populateAiFilter() {
+    const select = $("filter-ai");
     if (!select) {
       return;
     }
-    const personas = state.overview?.personas || [];
+    const profiles = state.overview?.ai_profiles || [];
+    const legacy = state.overview?.legacy || {};
     select.replaceChildren();
-    select.add(new Option(t("recent.all_personas", "All AIs"), "__all__"));
-    for (const persona of personas) {
-      const name = persona.persona_name || persona.persona_id || t("personas.unknown", "Unidentified persona");
-      const label = persona.persona_id && persona.persona_id !== name
-        ? `${name} · ${persona.persona_id}`
-        : name;
-      select.add(new Option(label, persona.persona_id));
+    select.add(new Option(t("recent.all_ais", "All AIs"), "__all__"));
+    for (const profile of profiles) {
+      const item = catalogItem(profile.ai_id) || profileAsCatalogItem(profile);
+      select.add(new Option(contextOptionLabel(item), profile.ai_id));
     }
-    const current = state.persona === null ? "__all__" : state.persona;
+    if ((legacy.total ?? 0) > 0) {
+      select.add(new Option(t("recent.legacy_records", "Legacy shared records"), "__legacy__"));
+    }
+    let current = "__all__";
+    if (state.aiFilter === "") {
+      current = "__legacy__";
+    } else if (state.aiFilter) {
+      current = state.aiFilter;
+    }
     select.value = current;
     if (select.value !== current) {
-      state.persona = null;
+      state.aiFilter = null;
       select.value = "__all__";
     }
   }
 
   function populateStatusFilter() {
     const select = $("filter-status");
+    if (!select) {
+      return;
+    }
     select.replaceChildren();
     select.add(new Option(t("recent.all_status", "All statuses"), "__all__"));
     select.add(new Option(t("recent.status_pending", "Pending"), "0"));
@@ -481,39 +1065,51 @@ if (!bridge) {
     const items = records.items || [];
     if (!items.length) {
       const row = makeElement("tr", "table-empty");
-      const cell = makeElement("td", "", t("pagination.empty", "No records match the current filters."));
+      const cell = makeElement(
+        "td",
+        "",
+        t("pagination.empty", "No records match the current filters."),
+      );
       cell.colSpan = 6;
       row.append(cell);
       body.append(row);
     }
 
-    for (const item of items) {
+    for (const record of items) {
       const row = makeElement("tr");
-      row.append(makeElement("td", "cell-time", formatTime(item.message_sent_time)));
+      row.append(makeElement("td", "cell-time", formatTime(record.message_sent_time)));
 
       const aiCell = makeElement("td", "cell-ai");
-      const aiName = item.persona_name || item.persona_id || t("personas.unknown", "Unidentified persona");
+      const item = record.ai_id
+        ? catalogItem(record.ai_id) || profileAsCatalogItem(record)
+        : null;
+      const aiName = item
+        ? personaDisplay(item)
+        : record.persona_name || record.persona_id || t("ai_banks.unknown", "Unidentified persona");
+      const aiSub = item
+        ? `${platformShort(item)} · ${botDisplay(item)}`
+        : t("recent.legacy_records", "Legacy shared records");
       aiCell.append(
         makeElement("strong", "", aiName),
-        makeElement("span", "", item.persona_id || "—"),
+        makeElement("span", "", aiSub),
       );
       row.append(aiCell);
 
       const roleCell = makeElement("td");
-      const roleClass = item.role === "llm" ? "role-llm" : "role-user";
-      const roleText = item.role === "llm"
+      const roleClass = record.role === "llm" ? "role-llm" : "role-user";
+      const roleText = record.role === "llm"
         ? t("table.role_llm", "AI")
         : t("table.role_user", "User");
       roleCell.append(makeElement("span", `role-badge ${roleClass}`, roleText));
       row.append(roleCell);
 
-      row.append(makeElement("td", "cell-speaker", item.speaker || "—"));
-      row.append(makeElement("td", "cell-content", item.content || "—"));
+      row.append(makeElement("td", "cell-speaker", record.speaker || "—"));
+      row.append(makeElement("td", "cell-content", record.content || "—"));
 
       const statusCell = makeElement("td", "cell-status");
-      const key = statusKey(item.status);
+      const key = statusKey(record.status);
       const chip = makeElement("span", `status-chip ${key ? `status-${key}` : ""}`);
-      chip.append(makeElement("i"), document.createTextNode(statusLabel(item.status)));
+      chip.append(makeElement("i"), document.createTextNode(statusLabel(record.status)));
       statusCell.append(chip);
       row.append(statusCell);
 
@@ -542,6 +1138,7 @@ if (!bridge) {
   }
 
   function updateButtons() {
+    const item = selectedCatalogItem();
     setText("refresh-label", state.loading ? t("refreshing", "Refreshing…") : t("refresh", "Refresh"));
     setText("sync-label", state.syncing ? t("syncing", "Syncing…") : t("sync", "Sync now"));
     setText(
@@ -554,12 +1151,18 @@ if (!bridge) {
     );
     $("refresh-btn").disabled = state.loading;
     $("sync-btn").disabled = state.syncing;
-    $("settings-btn").disabled = state.settingsLoading || state.settingsSaving;
-    $("settings-save").disabled = state.settingsSaving
-      || state.settingsLoading
-      || !state.settingsData;
+    $("settings-btn").disabled = state.settingsLoading || state.settingsSaving || state.aiSettingsSaving;
+    $("settings-save").disabled =
+      state.settingsSaving || state.settingsLoading || !state.settingsData;
     $("settings-cancel").disabled = state.settingsSaving;
+    $("settings-tab-ai").disabled = state.settingsSaving || state.aiSettingsSaving;
+    $("settings-tab-global").disabled = state.settingsSaving || state.aiSettingsSaving;
+    $("ai-settings-bank").disabled = !item || state.aiSettingsSaving;
+    $("ai-settings-save").disabled = !item || state.aiSettingsSaving;
+    $("ai-settings-cancel").disabled = state.aiSettingsSaving;
+    $("ai-use-legacy").disabled = !item || state.aiSettingsSaving || !legacyBankId();
     $("health-btn").disabled = state.healthLoading;
+    updateAiSettingsLabels();
     updateSettingsTokenState();
     if (state.records) {
       $("prev-btn").disabled = state.loading || state.records.page <= 1;
@@ -588,8 +1191,8 @@ if (!bridge) {
 
   function recordsParams() {
     const params = { page: state.page, page_size: state.pageSize };
-    if (state.persona !== null) {
-      params.persona = state.persona;
+    if (state.aiFilter !== null) {
+      params.ai_id = state.aiFilter;
     }
     if (state.status !== null) {
       params.status = state.status;
@@ -628,15 +1231,22 @@ if (!bridge) {
     state.loading = true;
     updateButtons();
     try {
-      const [overview, records] = await Promise.all([
+      const [overview, records, catalog] = await Promise.all([
         bridge.apiGet("overview"),
         requestRecords(),
+        bridge.apiGet("ai-catalog"),
       ]);
       state.overview = overview;
       state.records = records;
+      state.catalog = Array.isArray(catalog?.items) ? catalog.items : [];
+      mergeCatalogWithProfiles(overview.ai_profiles || []);
+      populateAiContextSelect();
       renderOverview();
-      populatePersonaFilter();
+      populateAiFilter();
       renderRecords();
+      if (state.settingsOpen) {
+        renderAiSettings();
+      }
     } catch (error) {
       console.error(error);
       showNotice(t("notice.load_failed", "Failed to load console data."), true);
@@ -722,15 +1332,40 @@ if (!bridge) {
     $("sync-btn").addEventListener("click", handleSync);
     $("health-btn").addEventListener("click", () => checkHealth(true));
     $("notice-close").addEventListener("click", hideNotice);
-    $("settings-btn").addEventListener("click", openSettings);
+    $("settings-btn").addEventListener("click", () => openSettings());
     $("settings-close").addEventListener("click", () => closeSettings());
     $("settings-cancel").addEventListener("click", () => closeSettings());
+    $("ai-settings-cancel").addEventListener("click", () => closeSettings());
     $("settings-form").addEventListener("submit", handleSettingsSave);
+    $("ai-settings-form").addEventListener("submit", handleAiSettingsSave);
     $("settings-clear-token").addEventListener("change", updateSettingsTokenState);
     $("settings-modal").addEventListener("click", (event) => {
       if (event.target === $("settings-modal")) {
         closeSettings();
       }
+    });
+    $("settings-tab-ai").addEventListener("click", () => setSettingsTab("ai"));
+    $("settings-tab-global").addEventListener("click", () => setSettingsTab("global"));
+    $("ai-use-legacy").addEventListener("click", () => {
+      const bank = legacyBankId();
+      if (!bank) {
+        return;
+      }
+      const input = $("ai-settings-bank");
+      input.value = bank;
+      input.focus();
+      showAiSettingsError("");
+    });
+    $("ai-context").addEventListener("change", (event) => {
+      state.selectedAiId = event.target.value || null;
+      if (state.settingsOpen) {
+        renderAiSettings();
+      }
+    });
+    $("legacy-banner-settings").addEventListener("click", () => openSettings("ai"));
+    $("legacy-banner-dismiss").addEventListener("click", () => {
+      state.dismissedLegacyBankId = legacyBankId();
+      renderLegacyBanner();
     });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && state.settingsOpen) {
@@ -738,8 +1373,9 @@ if (!bridge) {
       }
     });
 
-    $("filter-persona").addEventListener("change", async (event) => {
-      state.persona = event.target.value === "__all__" ? null : event.target.value;
+    $("filter-ai").addEventListener("change", async (event) => {
+      const value = event.target.value;
+      state.aiFilter = value === "__all__" ? null : value === "__legacy__" ? "" : value;
       state.page = 1;
       await loadRecords();
     });
@@ -765,13 +1401,6 @@ if (!bridge) {
 
     bridge.onContext(() => {
       applyTranslations();
-      populateStatusFilter();
-      renderHealth();
-      if (state.overview) {
-        renderOverview();
-        populatePersonaFilter();
-      }
-      renderRecords();
       updateButtons();
     });
   }
@@ -779,7 +1408,6 @@ if (!bridge) {
   async function init() {
     await bridge.ready();
     applyTranslations();
-    populateStatusFilter();
     bindEvents();
     updateButtons();
     await Promise.all([loadAll(), checkHealth()]);

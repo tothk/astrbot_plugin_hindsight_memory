@@ -23,7 +23,7 @@
         "latency": "{ms} ms latency"
       },
       "bank": {
-        "title": "Active memory bank",
+        "title": "Legacy shared bank",
         "token_on": "Token configured",
         "token_off": "No token",
         "batch": "Batch char limit",
@@ -44,20 +44,49 @@
         "copy": "{pending} pending · {failed} failed awaiting retry",
         "hint": "Queued batches are confirmed by periodic reconciliation; failures are retried automatically first."
       },
-      "personas": {
-        "title": "AI memory partitions",
-        "subtitle": "Local records grouped by persona ID so each AI remains in its own column.",
+      "platform": {
+        "qq_official": "QQ Official",
+        "qq_official_webhook": "QQ Official (Webhook)",
+        "aiocqhttp": "OneBot v11"
+      },
+      "identity": {
+        "account": "Account",
+        "default_persona": "Default persona"
+      },
+      "context": {
+        "label": "Settings target",
+        "placeholder": "No robots or personas available"
+      },
+      "ai_banks": {
+        "title": "AI memory banks",
+        "subtitle": "Each robot account and persona uses its own bank. Unconfigured AIs keep recording locally and are submitted only after configuration.",
         "count": "{count} AIs",
-        "empty": "No conversations recorded for any AI yet.",
+        "empty": "No AI memory banks yet. Send a message to a bot to create one, or choose a robot and persona above and configure it in settings.",
         "records_unit": "records",
-        "unknown": "Unidentified persona"
+        "unknown": "Unidentified persona",
+        "configured": "Configured",
+        "unconfigured": "Needs configuration",
+        "not_configured": "Not enabled",
+        "settings_button": "Settings",
+        "legacy_title": "Legacy shared bank",
+        "legacy_unassigned": "Not assigned to any AI",
+        "legacy_assigned": "Used by {name}",
+        "legacy_badge": "Legacy",
+        "legacy_configure": "Configure"
+      },
+      "legacy": {
+        "title": "Legacy shared bank detected",
+        "body": "The legacy shared bank still holds {count} records. Choose it for the matching robot and persona in settings, or select a new bank. The legacy bank will be kept.",
+        "action": "Open settings",
+        "dismiss": "Dismiss"
       },
       "recent": {
         "title": "Recent records",
         "subtitle": "The newest raw conversations; long messages are truncated.",
-        "filter_persona": "AI",
+        "filter_ai": "AI",
         "filter_status": "Delivery status",
-        "all_personas": "All AIs",
+        "all_ais": "All AIs",
+        "legacy_records": "Legacy shared records",
         "all_status": "All statuses",
         "status_pending": "Pending",
         "status_enqueued": "Enqueued",
@@ -113,7 +142,8 @@
         "fields": {
           "host": "Service address",
           "port": "Port",
-          "bank": "Memory bank ID",
+          "bank": "Legacy shared bank ID",
+          "bank_note": "Used only by legacy shared records. Configure each AI's bank in the AI memory bank tab.",
           "token": "Auth token (optional)",
           "token_configured": "Configured",
           "token_missing": "Not configured",
@@ -127,6 +157,41 @@
           "user": "User display name (optional)",
           "ai": "AI display name (optional)"
         }
+      },
+      "ai_settings": {
+        "tab": "AI memory bank",
+        "global_tab": "Global settings",
+        "title": "AI memory settings",
+        "subtitle": "Configure a memory bank for the selected robot account and persona.",
+        "identity_title": "Selected AI",
+        "platform": "Platform instance",
+        "bot": "Robot account",
+        "persona": "Persona",
+        "status": "Status",
+        "status_configured": "Configured",
+        "status_unconfigured": "Needs configuration",
+        "status_missing": "Not enabled",
+        "bank_label": "Memory bank ID",
+        "bank_placeholder_keep": "Current memory bank ID",
+        "bank_placeholder_new": "Leave blank to generate a UUIDv7",
+        "use_legacy": "Use legacy shared bank",
+        "note": "Saving enables this AI's bank and immediately attempts to submit local backlog. Already submitted history is not migrated.",
+        "pending_create": "Saving creates this AI's memory profile before its first message arrives.",
+        "pending_unconfigured": "Local pending records: {pending}. They will be submitted after saving.",
+        "pending_unconfigured_none": "This AI is recording locally and is not submitting to Hindsight yet.",
+        "pending_configured": "Local pending records: {pending}. Saving will trigger a sync.",
+        "pending_configured_none": "This AI is configured. Saving will trigger a sync.",
+        "save_create": "Create and enable",
+        "save_confirm": "Confirm and enable",
+        "save_update": "Save changes",
+        "saving": "Saving…",
+        "created": "AI memory bank created and enabled: {bank}",
+        "updated": "AI memory bank settings saved and enabled: {bank}",
+        "empty": "No robots or personas are available. Configure a platform and persona in AstrBot first.",
+        "no_selection": "Select a robot and persona first.",
+        "bank_required": "Memory bank ID is required.",
+        "save_failed": "Failed to save AI memory bank: {error}",
+        "cancel": "Close"
       }
     }
   }

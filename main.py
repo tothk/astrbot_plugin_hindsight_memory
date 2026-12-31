@@ -19,6 +19,7 @@ except ImportError:
 
 from .config.config_manager import ConfigManager
 from .config.plugin_paths import PluginPaths
+from .core.ai_catalog import list_ai_candidates
 from .core.ai_scope import AIScopeRegistry
 from .core.capture import MessageCapture, bot_display_name
 from .core.console import MemoryConsole
@@ -122,6 +123,7 @@ class HindsightMemory(Star):
             persona_name_resolver=self._resolve_persona_name,
             settings=self._config_manager,
             reload_plugin=self._reload_self,
+            ai_candidates=lambda profiles: list_ai_candidates(self.context, profiles),
         )
         ConsoleWebAPI(self._console, self.logger).register(self.context)
         self._recorder = Recorder(self._sql, self.logger, self._memory.note_saved)

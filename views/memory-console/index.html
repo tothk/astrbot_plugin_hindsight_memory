@@ -20,6 +20,10 @@
           </div>
         </div>
         <div class="hero-actions">
+          <label class="context-picker">
+            <span id="context-label">设置对象</span>
+            <select id="ai-context"></select>
+          </label>
           <button class="btn btn-ghost" id="settings-btn" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="3" />
@@ -48,6 +52,21 @@
         <span id="notice-text"></span>
         <button id="notice-close" type="button" aria-label="Close">×</button>
       </div>
+
+      <section class="legacy-banner" id="legacy-banner" role="status" hidden>
+        <div class="legacy-banner-copy">
+          <strong id="legacy-banner-title"></strong>
+          <p id="legacy-banner-text"></p>
+        </div>
+        <div class="legacy-banner-actions">
+          <button class="btn btn-small" id="legacy-banner-settings" type="button">
+            <span id="legacy-banner-settings-label"></span>
+          </button>
+          <button class="btn btn-small btn-ghost" id="legacy-banner-dismiss" type="button">
+            <span id="legacy-banner-dismiss-label"></span>
+          </button>
+        </div>
+      </section>
 
       <section class="stats-grid">
         <article class="card health-card">
@@ -124,12 +143,12 @@
       <section class="panel">
         <div class="panel-head">
           <div>
-            <h2 id="personas-title"></h2>
-            <p class="panel-subtitle" id="personas-subtitle"></p>
+            <h2 id="ai-banks-title"></h2>
+            <p class="panel-subtitle" id="ai-banks-subtitle"></p>
           </div>
-          <span class="pill pill-neutral" id="personas-count">—</span>
+          <span class="pill pill-neutral" id="ai-banks-count">—</span>
         </div>
-        <div class="personas-grid" id="personas-list"></div>
+        <div class="ai-banks-grid" id="ai-banks-list"></div>
       </section>
 
       <section class="panel">
@@ -140,8 +159,8 @@
           </div>
           <div class="filters">
             <label class="filter">
-              <span id="filter-persona-label"></span>
-              <select id="filter-persona"></select>
+              <span id="filter-ai-label"></span>
+              <select id="filter-ai"></select>
             </label>
             <label class="filter">
               <span id="filter-status-label"></span>
@@ -196,7 +215,88 @@
           <button class="modal-close" id="settings-close" type="button">×</button>
         </header>
 
-        <form id="settings-form" novalidate>
+        <div class="modal-tabs" role="tablist" aria-label="Settings sections">
+          <button
+            class="modal-tab"
+            id="settings-tab-ai"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="ai-settings-form"
+          >
+            <span id="settings-tab-ai-label"></span>
+          </button>
+          <button
+            class="modal-tab"
+            id="settings-tab-global"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="settings-form"
+          >
+            <span id="settings-tab-global-label"></span>
+          </button>
+        </div>
+
+        <form
+          class="modal-form"
+          id="ai-settings-form"
+          role="tabpanel"
+          aria-labelledby="settings-tab-ai"
+          novalidate
+        >
+          <div class="settings-body">
+            <p class="form-error" id="ai-settings-error" role="alert" hidden></p>
+
+            <section class="settings-section">
+              <h3 id="ai-settings-section-title"></h3>
+              <dl class="ai-settings-summary" id="ai-settings-summary"></dl>
+            </section>
+
+            <section class="settings-section">
+              <label class="field field-wide">
+                <span class="field-head">
+                  <span id="ai-settings-bank-label"></span>
+                  <span class="field-note" id="ai-settings-status"></span>
+                </span>
+                <input
+                  id="ai-settings-bank"
+                  name="bank_id"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+              </label>
+              <div class="inline-actions">
+                <button class="btn btn-small" id="ai-use-legacy" type="button">
+                  <span id="ai-use-legacy-label"></span>
+                </button>
+              </div>
+              <p class="hint" id="ai-settings-pending"></p>
+            </section>
+          </div>
+
+          <footer class="modal-foot">
+            <span class="modal-note" id="ai-settings-note"></span>
+            <div class="modal-actions">
+              <button class="btn btn-ghost" id="ai-settings-cancel" type="button">
+                <span id="ai-settings-cancel-label"></span>
+              </button>
+              <button class="btn btn-primary" id="ai-settings-save" type="submit">
+                <span id="ai-settings-save-label"></span>
+              </button>
+            </div>
+          </footer>
+        </form>
+
+        <form
+          class="modal-form"
+          id="settings-form"
+          role="tabpanel"
+          aria-labelledby="settings-tab-global"
+          novalidate
+          hidden
+        >
           <div class="settings-body">
             <p class="form-error" id="settings-error" role="alert" hidden></p>
 
@@ -226,7 +326,10 @@
                   />
                 </label>
                 <label class="field field-wide">
-                  <span id="settings-bank-label"></span>
+                  <span class="field-head">
+                    <span id="settings-bank-label"></span>
+                    <span class="field-note" id="settings-bank-note"></span>
+                  </span>
                   <input
                     id="settings-bank"
                     name="hindsight_bank_id"
