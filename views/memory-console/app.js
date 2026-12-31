@@ -224,10 +224,8 @@ if (!bridge) {
   function applyTranslations() {
     document.documentElement.lang = bridge.getLocale() || "zh-CN";
     document.title = t("title", "Memory Console");
-    setText("hero-eyebrow", t("eyebrow", "Hindsight Memory"));
     setText("hero-title", t("heading", "Memory Console"));
     setText("hero-subtitle", t("subtitle", ""));
-    setText("context-label", t("context.label", "Settings target"));
     $("ai-context").setAttribute("aria-label", t("context.label", "Settings target"));
 
     setText("health-title", t("health.title", "Hindsight connection"));
@@ -286,7 +284,6 @@ if (!bridge) {
   }
 
   function applySettingsTranslations() {
-    setText("settings-eyebrow", t("eyebrow", "Hindsight Memory"));
     setText("settings-tab-ai-label", t("ai_settings.tab", "AI memory bank"));
     setText("settings-tab-global-label", t("ai_settings.global_tab", "Global settings"));
     setText("settings-connection-title", t("settings.sections.connection", "Hindsight connection"));
@@ -298,7 +295,6 @@ if (!bridge) {
     setText("settings-bank-label", t("settings.fields.bank", "Legacy shared bank ID"));
     setText("settings-bank-note", t("settings.fields.bank_note", "Only used by legacy shared records"));
     setText("settings-token-label", t("settings.fields.token", "Auth token (optional)"));
-    setText("settings-clear-token-label", t("settings.fields.clear_token", "Clear token"));
     setText("settings-batch-label", t("settings.fields.batch", "Batch character limit"));
     setText("settings-daily-label", t("settings.fields.daily", "Daily catch-up time"));
     setText("settings-recall-quantity-label", t("settings.fields.recall_quantity", "Recall item cap"));
@@ -359,12 +355,10 @@ if (!bridge) {
         : t("settings.fields.token_missing", "Not configured"),
     );
     const tokenInput = $("settings-token");
-    const clearCheckbox = $("settings-clear-token");
     tokenInput.placeholder = configured
       ? t("settings.fields.token_placeholder_keep", "Leave blank to keep the current token")
       : t("settings.fields.token_placeholder_set", "Entering a value replaces the current token");
-    clearCheckbox.disabled = !configured || state.settingsSaving;
-    tokenInput.disabled = clearCheckbox.checked || state.settingsSaving;
+    tokenInput.disabled = state.settingsSaving;
   }
 
   function showSettingsError(message) {
@@ -392,7 +386,6 @@ if (!bridge) {
     $("settings-user").value = values.user_nickname ?? "";
     $("settings-ai").value = values.llm_nickname ?? "";
     $("settings-token").value = "";
-    $("settings-clear-token").checked = false;
     showSettingsError("");
     updateSettingsTokenState();
   }
@@ -592,7 +585,6 @@ if (!bridge) {
       hindsight_host: $("settings-host").value.trim(),
       hindsight_port: Number($("settings-port").value),
       hindsight_token: $("settings-token").value,
-      clear_token: $("settings-clear-token").checked,
       hindsight_bank_id: $("settings-bank").value.trim(),
       sync_batch_chars: Number($("settings-batch").value),
       sync_daily_time: $("settings-daily").value,
@@ -1307,7 +1299,6 @@ if (!bridge) {
     $("ai-settings-cancel").addEventListener("click", () => closeSettings());
     $("settings-form").addEventListener("submit", handleSettingsSave);
     $("ai-settings-form").addEventListener("submit", handleAiSettingsSave);
-    $("settings-clear-token").addEventListener("change", updateSettingsTokenState);
     $("settings-modal").addEventListener("click", (event) => {
       if (event.target === $("settings-modal")) {
         closeSettings();

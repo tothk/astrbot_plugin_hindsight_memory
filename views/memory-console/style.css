@@ -113,15 +113,6 @@ select {
   height: 100%;
 }
 
-.eyebrow {
-  margin: 0 0 4px;
-  color: var(--mc-primary);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
 h1,
 h2,
 p {
@@ -163,25 +154,25 @@ h2 {
 
 .context-picker {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
   min-width: 210px;
   max-width: 340px;
-  color: var(--mc-muted);
-  font-size: 10px;
-  font-weight: 600;
 }
 
 .context-picker select {
   width: 100%;
-  min-height: 38px;
-  padding: 7px 30px 7px 11px;
+  height: 38px;
+  padding: 0 30px 0 11px;
   border: 1px solid var(--mc-border);
   border-radius: 10px;
   color: var(--mc-text);
   background: var(--mc-surface);
   font-size: 12px;
   text-overflow: ellipsis;
+}
+
+.hero-actions .btn {
+  height: 38px;
 }
 
 .btn {
@@ -897,10 +888,6 @@ tbody tr:hover {
   letter-spacing: -0.02em;
 }
 
-.modal-head .eyebrow {
-  margin-bottom: 5px;
-}
-
 .modal-subtitle {
   margin-bottom: 0;
   color: var(--mc-muted);
@@ -1080,23 +1067,6 @@ tbody tr:hover {
 .field input:disabled {
   cursor: not-allowed;
   opacity: 0.55;
-}
-
-.check-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--mc-muted);
-  cursor: pointer;
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.check-field input {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  accent-color: var(--mc-primary);
 }
 
 .form-error {

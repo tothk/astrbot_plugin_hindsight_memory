@@ -3,7 +3,6 @@
     "memory-console": {
       "title": "Memory Console",
       "description": "Inspect Hindsight connectivity, robot memory usage, and sync status.",
-      "eyebrow": "Hindsight Memory",
       "heading": "Memory Console",
       "subtitle": "Review local conversations, per-robot memory volume, and Hindsight sync state.",
       "refresh": "Refresh",
@@ -144,7 +143,6 @@
           "token_missing": "Not configured",
           "token_placeholder_keep": "Leave blank to keep the current token",
           "token_placeholder_set": "Entering a value replaces the current token",
-          "clear_token": "Clear the configured token",
           "batch": "Batch character limit (500–50000)",
           "daily": "Daily catch-up time",
           "recall_quantity": "Recall item cap (1–30)",
