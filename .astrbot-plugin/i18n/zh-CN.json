@@ -166,6 +166,7 @@
         "bank_label": "记忆库 ID",
         "bank_placeholder_keep": "当前记忆库 ID",
         "bank_placeholder_new": "留空将自动生成 UUIDv7",
+        "generate_bank": "随机生成",
         "use_legacy": "使用旧共享库",
         "note": "保存会启用此机器人的记忆库并立即尝试投递本地积压；已投递的历史记录不会迁移。",
         "pending_create": "保存后会创建这个机器人的记忆库配置，第一条消息到来前就会准备好。",

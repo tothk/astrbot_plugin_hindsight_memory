@@ -251,19 +251,24 @@
             </section>
 
             <section class="settings-section">
-              <label class="field field-wide">
-                <span class="field-head">
+              <div class="field field-wide">
+                <label class="field-head" for="ai-settings-bank">
                   <span id="ai-settings-bank-label"></span>
                   <span class="field-note" id="ai-settings-status"></span>
-                </span>
-                <input
-                  id="ai-settings-bank"
-                  name="bank_id"
-                  type="text"
-                  autocomplete="off"
-                  spellcheck="false"
-                />
-              </label>
+                </label>
+                <div class="bank-input-row">
+                  <input
+                    id="ai-settings-bank"
+                    name="bank_id"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button class="btn" id="ai-generate-bank" type="button">
+                    <span id="ai-generate-bank-label"></span>
+                  </button>
+                </div>
+              </div>
               <div class="inline-actions">
                 <button class="btn btn-small" id="ai-use-legacy" type="button">
                   <span id="ai-use-legacy-label"></span>

@@ -5,6 +5,7 @@ import {
   hideNotice,
   legacyBankId,
   mergeCatalogWithProfiles,
+  newUuidV7,
   populateAiContextSelect,
   selectedCatalogItem,
   showNotice,
@@ -311,6 +312,15 @@ function bindEvents() {
     }
     const input = $("ai-settings-bank");
     input.value = bank;
+    input.focus();
+    showAiSettingsError("");
+  });
+  $("ai-generate-bank").addEventListener("click", () => {
+    const input = $("ai-settings-bank");
+    if (input.disabled) {
+      return;
+    }
+    input.value = newUuidV7();
     input.focus();
     showAiSettingsError("");
   });

@@ -43,6 +43,7 @@ function selectProfileContext(profile) {
 function applyAiSettingsTranslations() {
   setText("ai-settings-section-title", t("ai_settings.identity_title", "Selected AI"));
   setText("ai-settings-bank-label", t("ai_settings.bank_label", "Memory bank ID"));
+  setText("ai-generate-bank-label", t("ai_settings.generate_bank", "Generate"));
   setText("ai-use-legacy-label", t("ai_settings.use_legacy", "Use legacy shared bank"));
   setText("ai-settings-note", t("ai_settings.note", ""));
   setText("ai-settings-cancel-label", t("ai_settings.cancel", "Close"));
