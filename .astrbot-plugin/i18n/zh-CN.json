@@ -30,7 +30,8 @@
         "unit": "条对话",
         "pending": "待投递",
         "enqueued": "已入队",
-        "done": "已确认"
+        "done": "已确认",
+        "refresh": "刷新最近记录"
       },
       "operations": {
         "title": "在途同步批次",

@@ -283,6 +283,7 @@ function updateButtons() {
     state.healthLoading ? t("health.testing", "Testing…") : t("health.test", "Test connection"),
   );
   $("refresh-btn").disabled = state.loading;
+  $("records-refresh-btn").disabled = state.loading;
   $("sync-btn").disabled = state.syncing;
   $("settings-btn").disabled = state.settingsLoading || state.settingsSaving || state.aiSettingsSaving;
   $("settings-save").disabled =

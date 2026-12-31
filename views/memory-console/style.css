@@ -672,6 +672,11 @@ select:focus-visible {
   font-size: 12px;
 }
 
+.records-refresh-btn {
+  align-self: flex-end;
+  min-height: 34px;
+}
+
 .table-wrap {
   overflow-x: auto;
   border: 1px solid var(--mc-border);

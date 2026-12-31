@@ -47,6 +47,13 @@ function applyTranslations() {
   setText("recent-subtitle", t("recent.subtitle", ""));
   setText("filter-ai-label", t("recent.filter_ai", "AI"));
   setText("filter-status-label", t("recent.filter_status", "Delivery status"));
+  setText("records-refresh-label", t("refresh", "Refresh"));
+  const recordsRefresh = $("records-refresh-btn");
+  recordsRefresh.setAttribute(
+    "aria-label",
+    t("records.refresh", "Refresh recent records"),
+  );
+  recordsRefresh.title = t("records.refresh", "Refresh recent records");
   setText("col-time", t("table.time", "Time"));
   setText("col-ai", t("table.ai", "AI"));
   setText("col-role", t("table.role", "Role"));

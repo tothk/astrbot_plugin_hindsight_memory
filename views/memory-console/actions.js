@@ -341,6 +341,7 @@ function bindEvents() {
     await loadAll();
     await checkHealth();
   });
+  $("records-refresh-btn").addEventListener("click", () => loadAll());
   $("sync-btn").addEventListener("click", handleSync);
   $("health-btn").addEventListener("click", () => checkHealth(true));
   $("notice-close").addEventListener("click", hideNotice);

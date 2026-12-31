@@ -30,7 +30,8 @@
         "unit": "conversations",
         "pending": "Pending",
         "enqueued": "Enqueued",
-        "done": "Confirmed"
+        "done": "Confirmed",
+        "refresh": "Refresh recent records"
       },
       "operations": {
         "title": "In-flight sync batches",
