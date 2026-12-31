@@ -49,8 +49,6 @@ async function handleSettingsSave(event) {
     sync_daily_time: $("settings-daily").value,
     recall_memory_quantity: Number($("settings-recall-quantity").value),
     recall_max_tokens: Number($("settings-recall-tokens").value),
-    user_nickname: $("settings-user").value,
-    llm_nickname: $("settings-ai").value,
   };
 
   state.settingsSaving = true;
@@ -116,6 +114,8 @@ async function handleAiSettingsSave(event) {
       result = await bridge.apiPost("ai-profiles/update", {
         ai_id: item.ai_id,
         bank_id: bank,
+        user_nickname: $("ai-settings-user").value,
+        llm_nickname: $("ai-settings-ai").value,
       });
     } else {
       result = await bridge.apiPost("ai-profiles", {
@@ -123,6 +123,8 @@ async function handleAiSettingsSave(event) {
         platform_name: item.platform_name,
         bot_id: item.bot_id,
         bank_id: bank,
+        user_nickname: $("ai-settings-user").value,
+        llm_nickname: $("ai-settings-ai").value,
       });
     }
     savedBank = result?.profile?.bank_id || bank;

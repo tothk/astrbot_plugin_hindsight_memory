@@ -130,8 +130,7 @@
         "sections": {
           "connection": "Hindsight connection",
           "sync": "Sync settings",
-          "recall": "Recall settings",
-          "identity": "Memory display names"
+          "recall": "Recall settings"
         },
         "fields": {
           "host": "Service address",
@@ -146,9 +145,7 @@
           "batch": "Batch character limit (500–50000)",
           "daily": "Daily catch-up time",
           "recall_quantity": "Recall item cap (1–30)",
-          "recall_tokens": "Recall token budget (200–4000)",
-          "user": "User display name (optional)",
-          "ai": "AI display name (optional)"
+          "recall_tokens": "Recall token budget (200–4000)"
         }
       },
       "ai_settings": {
@@ -168,6 +165,10 @@
         "bank_placeholder_new": "Leave blank to generate a UUIDv7",
         "generate_bank": "Generate",
         "use_legacy": "Use legacy shared bank",
+        "nicknames_title": "Memory names",
+        "user_label": "User name (optional)",
+        "ai_label": "AI name (optional)",
+        "nickname_note": "Applies only to this robot's memories; leave blank to use recorded names.",
         "note": "Saving enables this robot's bank and immediately attempts to submit local backlog. Already submitted history is not migrated.",
         "pending_create": "Saving creates this robot's memory profile before its first message arrives.",
         "pending_unconfigured": "Local pending records: {pending}. They will be submitted after saving.",

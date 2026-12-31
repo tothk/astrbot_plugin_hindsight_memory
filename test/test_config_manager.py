@@ -248,3 +248,11 @@ def test_form_update_validates_preserves_token_and_can_clear_it(workdir):
         manager.update_from_form({"recall_memory_quantity": 31})
     with pytest.raises(ValueError, match="未知配置项"):
         manager.update_from_form({"unknown_field": 1})
+
+
+def test_global_nickname_fields_are_no_longer_editable(workdir):
+    paths = make_paths(workdir)
+    manager = ConfigManager(paths)
+
+    with pytest.raises(ValueError, match="未知配置项"):
+        manager.update_from_form({"user_nickname": "小满", "llm_nickname": "鱼"})

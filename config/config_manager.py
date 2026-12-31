@@ -23,7 +23,7 @@ import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
-from ..hindsight.plugin_config import HindsightConfig, clean_nickname
+from ..hindsight.plugin_config import HindsightConfig
 from .plugin_paths import PluginPaths
 
 _DAILY_TIME_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
@@ -51,8 +51,6 @@ _ALLOWED_FIELDS = {
     "sync_daily_time",
     "recall_memory_quantity",
     "recall_max_tokens",
-    "user_nickname",
-    "llm_nickname",
 }
 
 # 键 -> (中文名, 最小值, 最大值)
@@ -334,16 +332,6 @@ class ConfigManager:
             if not _DAILY_TIME_RE.fullmatch(daily_time):
                 raise ValueError("每日补投时间格式必须为 HH:MM")
             updates["sync_daily_time"] = daily_time
-        for key, label in (
-            ("user_nickname", "用户称呼"),
-            ("llm_nickname", "AI 称呼"),
-        ):
-            if key in payload:
-                value = payload[key]
-                if not isinstance(value, str):
-                    raise ValueError(f"{label}必须是文本")
-                updates[key] = clean_nickname(value)
-
         clear_token = payload.get("clear_token", False)
         if not isinstance(clear_token, bool):
             raise ValueError("clear_token 必须是布尔值")

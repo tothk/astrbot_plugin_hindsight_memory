@@ -140,6 +140,8 @@ function profileAsCatalogItem(profile) {
     has_profile: true,
     bank_id: profile.bank_id || "",
     bank_confirmed: Boolean(profile.bank_confirmed),
+    user_nickname: profile.user_nickname || "",
+    llm_nickname: profile.llm_nickname || "",
   };
 }
 
@@ -153,6 +155,8 @@ function ensureCatalogItem(profile) {
     item.has_profile = true;
     item.bank_id = profile.bank_id || item.bank_id || "";
     item.bank_confirmed = Boolean(profile.bank_confirmed);
+    item.user_nickname = profile.user_nickname || "";
+    item.llm_nickname = profile.llm_nickname || "";
     return item;
   }
   item = profileAsCatalogItem(profile);
@@ -287,6 +291,8 @@ function updateButtons() {
   $("settings-tab-ai").disabled = state.settingsSaving || state.aiSettingsSaving;
   $("settings-tab-global").disabled = state.settingsSaving || state.aiSettingsSaving;
   $("ai-settings-bank").disabled = !item || state.aiSettingsSaving;
+  $("ai-settings-user").disabled = !item || state.aiSettingsSaving;
+  $("ai-settings-ai").disabled = !item || state.aiSettingsSaving;
   $("ai-settings-save").disabled = !item || state.aiSettingsSaving;
   $("ai-settings-cancel").disabled = state.aiSettingsSaving;
   $("ai-use-legacy").disabled = !item || state.aiSettingsSaving || !legacyBankId();

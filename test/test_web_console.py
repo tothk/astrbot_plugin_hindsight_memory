@@ -77,7 +77,16 @@ class FakeStore:
     def list_ai_profiles(self):
         return list(self.profiles)
 
-    def create_ai_profile(self, ai_id, platform_id, platform_name, bot_id, bank_id=""):
+    def create_ai_profile(
+        self,
+        ai_id,
+        platform_id,
+        platform_name,
+        bot_id,
+        bank_id="",
+        user_nickname="",
+        llm_nickname="",
+    ):
         if any(profile.ai_id == ai_id for profile in self.profiles):
             raise ValueError("该 AI 记忆库已存在")
         profile = make_profile(
@@ -86,11 +95,13 @@ class FakeStore:
             platform_name=platform_name,
             bot_id=bot_id,
             bank_id=bank_id or "bank-created",
+            user_nickname=user_nickname,
+            llm_nickname=llm_nickname,
         )
         self.profiles.append(profile)
         return profile
 
-    def update_ai_bank(self, ai_id, bank_id):
+    def update_ai_bank(self, ai_id, bank_id, *, user_nickname=None, llm_nickname=None):
         profile = next((item for item in self.profiles if item.ai_id == ai_id), None)
         if profile is None:
             raise ValueError("AI 记忆库不存在")
@@ -103,6 +114,10 @@ class FakeStore:
             raise ValueError("该记忆库 ID 已被其他 AI 使用")
         profile.bank_id = wanted
         profile.bank_confirmed = True
+        if user_nickname is not None:
+            profile.user_nickname = user_nickname
+        if llm_nickname is not None:
+            profile.llm_nickname = llm_nickname
         return profile
 
     def count_operations_by_status(self):
@@ -228,6 +243,8 @@ def make_profile(
     bot_id: str = "bot-1",
     bank_id: str = "bank-1",
     bank_confirmed: bool = True,
+    user_nickname: str = "",
+    llm_nickname: str = "",
 ):
     return SimpleNamespace(
         ai_id=ai_id,
@@ -236,6 +253,8 @@ def make_profile(
         bot_id=bot_id,
         bank_id=bank_id,
         bank_confirmed=bank_confirmed,
+        user_nickname=user_nickname,
+        llm_nickname=llm_nickname,
     )
 
 
@@ -385,6 +404,55 @@ async def test_records_for_robot_with_inherited_bank_include_legacy_rows() -> No
     assert store.list_calls[-1]["bank_id"] == "bank-primary"
 
 
+async def test_records_use_each_robots_nicknames() -> None:
+    rows = [
+        make_raw(1, ai_id="fish-ai", bank_id="bank-fish", text="鱼的用户"),
+        make_raw(
+            2,
+            ai_id="fish-ai",
+            bank_id="bank-fish",
+            role="llm",
+            text="鱼的回复",
+        ),
+        make_raw(3, ai_id="cat-ai", bank_id="bank-cat", text="猫的用户"),
+        make_raw(
+            4,
+            ai_id="cat-ai",
+            bank_id="bank-cat",
+            role="llm",
+            text="猫的回复",
+        ),
+    ]
+    store = FakeStore(rows)
+    store.profiles = [
+        make_profile(
+            "fish-ai",
+            bank_id="bank-fish",
+            user_nickname="鱼主人",
+            llm_nickname="鱼助手",
+        ),
+        make_profile(
+            "cat-ai",
+            bank_id="bank-cat",
+            user_nickname="猫主人",
+            llm_nickname="猫助手",
+        ),
+    ]
+    console = MemoryConsole(FakeMemory(), store)
+
+    page = await console.records()
+
+    speakers = {
+        (item["bank_id"], item["role"]): item["speaker"] for item in page["items"]
+    }
+    assert speakers == {
+        ("bank-fish", "user"): "鱼主人",
+        ("bank-fish", "llm"): "鱼助手",
+        ("bank-cat", "user"): "猫主人",
+        ("bank-cat", "llm"): "猫助手",
+    }
+
+
 async def test_create_and_update_ai_bank_api() -> None:
     store = FakeStore([])
     memory = FakeMemory()
@@ -395,6 +463,8 @@ async def test_create_and_update_ai_bank_api() -> None:
             "platform_id": "qq-1",
             "platform_name": "QQ",
             "bot_id": "bot-1",
+            "user_nickname": "鱼主人",
+            "llm_nickname": "鱼助手",
         }
     )
 
@@ -402,12 +472,23 @@ async def test_create_and_update_ai_bank_api() -> None:
     assert created["ai_id"] == scope.ai_id
     assert created["bank_id"] == "bank-created"
     assert created["bank_confirmed"] is True
-    updated = await console.update_ai_bank(created["ai_id"], "custom-bank")
+    assert created["user_nickname"] == "鱼主人"
+    assert created["llm_nickname"] == "鱼助手"
+    updated = await console.update_ai_bank(
+        created["ai_id"],
+        "custom-bank",
+        user_nickname="新主人",
+        llm_nickname="新助手",
+    )
     assert updated["bank_id"] == "custom-bank"
     assert updated["bank_confirmed"] is True
+    assert updated["user_nickname"] == "新主人"
+    assert updated["llm_nickname"] == "新助手"
     assert memory.sync_triggers == ["AI 记忆库配置"]
     profiles = await console.list_ai_profiles()
     assert profiles[0]["bank_id"] == "custom-bank"
+    assert profiles[0]["user_nickname"] == "新主人"
+    assert profiles[0]["llm_nickname"] == "新助手"
 
     with pytest.raises(ValueError, match="不能为空"):
         await console.create_ai_profile({"platform_id": "qq-1", "bot_id": ""})
@@ -487,8 +568,8 @@ async def test_records_paginates_filters_and_truncates_preview() -> None:
     assert filtered["items"][1]["truncated"] is True
     assert len(filtered["items"][1]["content"]) == 501
     assert filtered["items"][1]["content"].endswith("…")
-    assert filtered["items"][1]["speaker"] == "小满"
-    # 新 AI 行使用记录里的人格名，不被旧的全局 llm_nickname 覆盖。
+    assert filtered["items"][1]["speaker"] == "原昵称"
+    # 没有机器人档案时，AI 行使用记录里的昵称，不再由全局配置覆盖。
     assert llm_rows["items"][0]["speaker"] == "猫猫"
     assert beyond["page"] == 3
     assert [item["id"] for item in beyond["items"]] == [1]
@@ -544,6 +625,8 @@ async def test_settings_never_expose_token_and_trigger_plugin_reload() -> None:
     assert snapshot["available"] is True
     assert snapshot["token_configured"] is True
     assert snapshot["values"]["hindsight_host"] == "localhost"
+    assert "user_nickname" not in snapshot["values"]
+    assert "llm_nickname" not in snapshot["values"]
     assert snapshot["legacy_bank_id"] == "bank-primary"
     assert snapshot["ai_profiles"] == []
     assert "secret-token" not in json.dumps(snapshot)

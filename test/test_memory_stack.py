@@ -7,7 +7,6 @@
 from datetime import datetime, time
 
 import pytest
-
 from astrbot_plugin_hindsight_memory.core.memory_service import (
     format_sync_result,
     parse_daily_time,
@@ -320,6 +319,12 @@ class TestSpeakerOf:
 
         assert speaker_of(raw, bot_name="小满的AI") == "小满的AI"
 
+    def test_configured_bot_name_wins_for_new_ai_rows(self):
+        raw = _llm_raw(sender_name="助手")
+        raw.ai_id = "ai-1"
+
+        assert speaker_of(raw, bot_name="小满的AI") == "小满的AI"
+
     def test_user_name_does_not_apply_to_llm_rows(self):
         # 配错了称呼不该串到对方身上：AI 那一行必须还用 AI 的称呼。
         raw = _llm_raw(sender_name="助手")
@@ -338,9 +343,7 @@ class TestSpeakerOf:
 
     def test_configured_name_survives_missing_sender_name(self):
         # 这正是配置要救的情况：平台只给了哈希 id，昵称拿不到。
-        raw = _user_raw(
-            sender_id="A165F5ED796689E7CF11392EB290C0E9", sender_name=""
-        )
+        raw = _user_raw(sender_id="A165F5ED796689E7CF11392EB290C0E9", sender_name="")
 
         assert speaker_of(raw, user_name="小满") == "小满"
 

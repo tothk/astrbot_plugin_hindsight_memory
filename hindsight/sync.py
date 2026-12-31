@@ -106,7 +106,7 @@ def _sanitize_speaker(name: str) -> str:
 def speaker_of(raw: RawMessage, *, user_name: str = "", bot_name: str = "") -> str:
     """取这条记录在对话文本里的说话人标识。
 
-    三层优先级：配置的固定称呼 → 数据库记录的昵称 → ``sender_id``。
+    三层优先级：机器人配置的固定称呼 → 数据库记录的昵称 → ``sender_id``。
 
     为什么优先用昵称而不是 ``sender_id``：Hindsight 会把 ``Name (time): text``
     里的 Name 解析成实体，数字 ID（QQ 号）解析出来只是 "user"，此后「她喜欢看海」
@@ -128,19 +128,14 @@ def speaker_of(raw: RawMessage, *, user_name: str = "", bot_name: str = "") -> s
 
     Args:
         raw: 待渲染的记录。
-        user_name: 配置里的用户固定称呼，空串表示不覆盖。
-        bot_name: 配置里的 AI 固定称呼，空串表示不覆盖。
+        user_name: 该机器人配置的用户固定称呼，空串表示不覆盖。
+        bot_name: 该机器人配置的 AI 固定称呼，空串表示不覆盖。
 
     Returns:
         说话人标识；配置与昵称都为空时退回 ``sender_id``（同样已归一化）。
     """
-    # llm_nickname is a single-AI legacy override. New AI rows carry ai_id and
-    # use the persona name recorded on the row, even if their bank happens to
-    # be the legacy bank.
     if raw.role == "user":
         override = user_name
-    elif getattr(raw, "ai_id", ""):
-        override = ""
     else:
         override = bot_name
     name = _sanitize_speaker(override)
@@ -154,8 +149,8 @@ def render_line(raw: RawMessage, *, user_name: str = "", bot_name: str = "") -> 
 
     Args:
         raw: 待提交的原始记录。
-        user_name: 配置里的用户固定称呼，空串表示沿用记录值。
-        bot_name: 配置里的 AI 固定称呼，空串表示沿用人格名。
+        user_name: 该机器人配置的用户固定称呼，空串表示沿用记录值。
+        bot_name: 该机器人配置的 AI 固定称呼，空串表示沿用记录值。
 
     Returns:
         形如 ``"小明 (2026-11-10T10:30:05+08:00): 今天有点累"`` 的单行文本。
@@ -191,8 +186,8 @@ def split_batches(
     Args:
         messages: 按 id 升序排列的待提交记录。
         max_chars: 单批的字符上限，通常是配置项 ``sync_batch_chars``。
-        user_name: 配置里的用户固定称呼，空串表示沿用记录值。
-        bot_name: 配置里的 AI 固定称呼，空串表示沿用人格名。
+        user_name: 该机器人配置的用户固定称呼，空串表示沿用记录值。
+        bot_name: 该机器人配置的 AI 固定称呼，空串表示沿用记录值。
 
     Returns:
         按原顺序切好的批次列表；输入为空时返回空列表。
@@ -274,8 +269,8 @@ def build_items(
 
     Args:
         batch: 同一批次内的记录，需保持时间顺序。
-        user_name: 配置里的用户固定称呼，空串表示沿用记录值。
-        bot_name: 配置里的 AI 固定称呼，空串表示沿用人格名。
+        user_name: 该机器人配置的用户固定称呼，空串表示沿用记录值。
+        bot_name: 该机器人配置的 AI 固定称呼，空串表示沿用记录值。
 
     Returns:
         ``MemoryItem`` 字典列表，每个元素对应一个文档。
@@ -427,8 +422,8 @@ class HindsightSync:
             bank_id: 记忆库标识。
             max_chars: 单批字符上限，对应配置项 ``sync_batch_chars``。
             log: 日志对象，需提供 info/warning/error/debug。
-            user_name: 配置里的用户固定称呼，空串表示沿用记录值。
-            bot_name: 配置里的 AI 固定称呼，空串表示沿用人格名。
+            user_name: 该机器人配置的用户固定称呼，空串表示沿用记录值。
+            bot_name: 该机器人配置的 AI 固定称呼，空串表示沿用记录值。
         """
         self._store = store
         self._client = client

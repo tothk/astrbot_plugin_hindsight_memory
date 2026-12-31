@@ -174,7 +174,14 @@ class ConsoleWebAPI:
             return error_response("设置内容必须是 JSON 对象", status_code=400)
         try:
             profile = await self._console.update_ai_bank(
-                payload.get("ai_id", ""), payload.get("bank_id", "")
+                payload.get("ai_id", ""),
+                payload.get("bank_id", ""),
+                user_nickname=(
+                    payload.get("user_nickname") if "user_nickname" in payload else None
+                ),
+                llm_nickname=(
+                    payload.get("llm_nickname") if "llm_nickname" in payload else None
+                ),
             )
         except ValueError as exc:
             return error_response(str(exc), status_code=400)

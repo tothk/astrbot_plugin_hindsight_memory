@@ -276,6 +276,31 @@
               </div>
               <p class="hint" id="ai-settings-pending"></p>
             </section>
+
+            <section class="settings-section">
+              <h3 id="ai-settings-nicknames-title"></h3>
+              <div class="form-grid">
+                <label class="field">
+                  <span id="ai-settings-user-label"></span>
+                  <input
+                    id="ai-settings-user"
+                    name="user_nickname"
+                    type="text"
+                    autocomplete="off"
+                  />
+                </label>
+                <label class="field">
+                  <span id="ai-settings-ai-label"></span>
+                  <input
+                    id="ai-settings-ai"
+                    name="llm_nickname"
+                    type="text"
+                    autocomplete="off"
+                  />
+                </label>
+              </div>
+              <p class="hint" id="ai-settings-nickname-note"></p>
+            </section>
           </div>
 
           <footer class="modal-foot">
@@ -412,19 +437,6 @@
               </div>
             </section>
 
-            <section class="settings-section">
-              <h3 id="settings-identity-title"></h3>
-              <div class="form-grid">
-                <label class="field">
-                  <span id="settings-user-label"></span>
-                  <input id="settings-user" name="user_nickname" type="text" />
-                </label>
-                <label class="field">
-                  <span id="settings-ai-label"></span>
-                  <input id="settings-ai" name="llm_nickname" type="text" />
-                </label>
-              </div>
-            </section>
           </div>
 
           <footer class="modal-foot">

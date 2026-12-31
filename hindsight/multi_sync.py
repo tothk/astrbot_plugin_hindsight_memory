@@ -84,6 +84,35 @@ class MultiBankSync:
         self._log = log
         self._user_name = user_name
         self._primary_bot_name = primary_bot_name
+        self._profile_names: dict[str, tuple[str, str]] = {}
+
+    async def _refresh_profile_names(self) -> None:
+        """Reload each robot's configured user and AI nicknames by bank."""
+        self._profile_names = {}
+        lister = getattr(self._store, "list_ai_profiles", None)
+        if not callable(lister):
+            return
+        try:
+            profiles = await asyncio.to_thread(lister)
+        except Exception as exc:
+            self._log.warning(f"读取机器人称呼失败，使用记录中的昵称: {exc}")
+            return
+        for profile in profiles:
+            bank_id = str(getattr(profile, "bank_id", "") or "")
+            if not bank_id:
+                continue
+            self._profile_names[bank_id] = (
+                str(getattr(profile, "user_nickname", "") or ""),
+                str(getattr(profile, "llm_nickname", "") or ""),
+            )
+
+    def _names_for_bank(self, bank_id: str) -> tuple[str, str]:
+        """Return nicknames for a bank; only unowned legacy banks use config."""
+        if bank_id in self._profile_names:
+            return self._profile_names[bank_id]
+        if bank_id == self._primary_bank_id:
+            return self._user_name, self._primary_bot_name
+        return "", ""
 
     async def _bank_ids(self) -> list[str]:
         banks = {self._primary_bank_id}
@@ -115,19 +144,20 @@ class MultiBankSync:
         }
 
     def _sync_for_bank(self, bank_id: str) -> HindsightSync:
+        user_name, bot_name = self._names_for_bank(bank_id)
         return HindsightSync(
             BankScopedStore(self._store, bank_id),
             self._client,
             bank_id=bank_id,
             max_chars=self._max_chars,
             log=self._log,
-            user_name=self._user_name,
-            # llm_nickname 是升级前单 AI 的兜底称呼；新 AI 用各自的人格名。
-            bot_name=self._primary_bot_name if bank_id == self._primary_bank_id else "",
+            user_name=user_name,
+            bot_name=bot_name,
         )
 
     async def run(self, *, limit: int = 1000) -> SyncOutcome:
         """Reconcile and submit every bank; aggregate failures without stopping."""
+        await self._refresh_profile_names()
         total = SyncOutcome()
         for bank_id in await self._bank_ids():
             outcome = await self._sync_for_bank(bank_id).run(limit=limit)
@@ -136,6 +166,7 @@ class MultiBankSync:
 
     async def reconcile(self) -> SyncOutcome:
         """Reconcile pending operations in every bank."""
+        await self._refresh_profile_names()
         total = SyncOutcome()
         for bank_id in await self._bank_ids():
             outcome = await self._sync_for_bank(bank_id).reconcile()
@@ -155,6 +186,7 @@ class MultiBankSync:
         if not records:
             return SyncOutcome()
 
+        await self._refresh_profile_names()
         groups: dict[str, list] = {}
         for record in records:
             bank_id = getattr(record, "bank_id", "") or self._primary_bank_id

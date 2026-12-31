@@ -100,6 +100,8 @@ _FINAL_PROFILE_COLUMNS = {
     "bot_id",
     "bank_id",
     "bank_confirmed",
+    "user_nickname",
+    "llm_nickname",
     "created_at",
     "updated_at",
 }
@@ -554,3 +556,64 @@ def test_manager_upgrades_on_startup(workdir, log):
     # 启动日志里应该看得到「按 v1 处理」和迁移步骤，便于排查
     assert any("标记为 v" in msg for msg in log.text_of("warning")), log.messages
     assert any("v1 → v2" in msg for msg in log.text_of("info")), log.messages
+
+
+def test_v3_profiles_get_legacy_nicknames_once(workdir, log):
+    """v3 升级到 v4 时，已有机器人档案一次性继承全局称呼。"""
+    paths = PluginPaths(workdir / "plugin_data")
+    db_file = paths.sqlitedb_dir / SqlModelManager._DB_FILENAME
+    _make_v2(db_file, rows=1)
+    engine = _make_engine(db_file)
+    try:
+        with engine.begin() as conn:
+            MIGRATIONS[3](conn)
+            conn.exec_driver_sql("PRAGMA user_version = 3")
+            conn.execute(
+                text(
+                    "INSERT INTO aiprofile (ai_id, platform_id, platform_name,"
+                    " bot_id, bank_id, bank_confirmed, created_at, updated_at)"
+                    " VALUES (:ai_id, :platform_id, :platform_name, :bot_id,"
+                    " :bank_id, 1, '', '')"
+                ),
+                {
+                    "ai_id": "ai-a",
+                    "platform_id": "qq-1",
+                    "platform_name": "QQ",
+                    "bot_id": "bot-a",
+                    "bank_id": "bank-a",
+                },
+            )
+    finally:
+        engine.dispose()
+
+    manager = SqlModelManager(
+        paths,
+        log,
+        legacy_user_nickname="小满",
+        legacy_llm_nickname="鱼",
+    )
+    try:
+        profiles = manager.list_ai_profiles()
+    finally:
+        manager.close()
+
+    assert [(item.user_nickname, item.llm_nickname) for item in profiles] == [
+        ("小满", "鱼")
+    ]
+    assert _read_version(db_file) == CURRENT_VERSION
+    assert any("v3 → v4" in msg for msg in log.text_of("info")), log.messages
+
+    reopened = SqlModelManager(
+        paths,
+        log,
+        legacy_user_nickname="别人",
+        legacy_llm_nickname="别的 AI",
+    )
+    try:
+        again = reopened.list_ai_profiles()
+    finally:
+        reopened.close()
+
+    assert [(item.user_nickname, item.llm_nickname) for item in again] == [
+        ("小满", "鱼")
+    ]
