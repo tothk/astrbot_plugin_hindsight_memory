@@ -1,4 +1,4 @@
-"""v2 → v3：记录 AI 身份与记忆库，并为每个机器人+人格建立独立记忆库。"""
+"""v2 → v3：记录 AI 身份并与最终记忆库结构对齐。"""
 
 from sqlalchemy.engine import Connection
 
@@ -13,7 +13,7 @@ def _add_column(conn: Connection, table: str, column: str) -> None:
 
 
 def sql_v2_to_v3(conn: Connection) -> None:
-    """Add AI/bank ownership columns and the AI profile table.
+    """Add AI/bank ownership columns and the final robot profile table.
 
     Args:
         conn: Open connection; the caller owns the transaction.
@@ -47,8 +47,8 @@ def sql_v2_to_v3(conn: Connection) -> None:
         "platform_id TEXT NOT NULL DEFAULT '', "
         "platform_name TEXT NOT NULL DEFAULT '', "
         "bot_id TEXT NOT NULL DEFAULT '', "
-        "persona_id TEXT NOT NULL DEFAULT 'default', "
         "bank_id TEXT NOT NULL DEFAULT '', "
+        "bank_confirmed BOOLEAN NOT NULL DEFAULT 0, "
         "created_at TEXT NOT NULL DEFAULT '', "
         "updated_at TEXT NOT NULL DEFAULT ''"
         ")"

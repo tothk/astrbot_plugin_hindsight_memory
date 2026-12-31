@@ -4,15 +4,13 @@
 版本号存在 SQLite 的 ``PRAGMA user_version`` 里，不占表、不依赖任何表结构。
 
 为什么不用 Alembic：它面向多分支、可回滚、多人协作的场景，代价是一整套
-``versions/`` 目录和配置文件，还会给插件添一个运行时依赖。这里两张表、
+``versions/`` 目录和配置文件，还会给插件添一个运行时依赖。这里少量表、
 单人开发、只往前升级，``user_version`` 加一个 dict 就是它的完整替代。
 
 版本历史：
 - v1：初始结构（rawmessage + syncoperation，批次归属用 id 区间表示）。
 - v2：批次归属落到 ``rawmessage.operation_id`` 上，见 :mod:`v1_to_v2`。
-- v3：记录 AI 身份与记忆库，新增 AI 记忆库映射表，见 :mod:`v2_to_v3`。
-- v4：AI 记忆库增加“已配置”状态，见 :mod:`v3_to_v4`。
-- v5：记忆归属从机器人+人格改为机器人账号，见 :mod:`v4_to_v5`。
+- v3：记录机器人 AI 身份与记忆库，直接创建最终 AI 记忆库表，见 :mod:`v2_to_v3`。
 """
 
 from collections.abc import Callable
@@ -29,18 +27,14 @@ from .sql_utils import (
 )
 from .v1_to_v2 import sql_v1_to_v2
 from .v2_to_v3 import sql_v2_to_v3
-from .v3_to_v4 import sql_v3_to_v4
-from .v4_to_v5 import sql_v4_to_v5
 
 # 当前代码期望的结构版本。加新版本时改这里，并在 MIGRATIONS 里补一步。
-CURRENT_VERSION = 5
+CURRENT_VERSION = 3
 
 # key = 目标版本。值是「把库从 key-1 带到 key」的那一步。
 MIGRATIONS: dict[int, Callable[[Connection], None]] = {
     2: sql_v1_to_v2,
     3: sql_v2_to_v3,
-    4: sql_v3_to_v4,
-    5: sql_v4_to_v5,
 }
 
 # 版本化之前建的库（user_version 一直是 0）统一认作这个版本。

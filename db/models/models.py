@@ -25,7 +25,7 @@ class RawMessage(PBaseModel, table=True):
     # 昵称拿不到时留空，渲染时回退到 sender_id。
     sender_name: str = Field(default="")
     persona_id: str
-    # AI 身份：机器人账号（platform_id + bot_id）与人格共同决定一个记忆库。
+    # AI 身份：机器人账号（platform_id + bot_id）决定记忆库；人格只作为对话元数据。
     # 历史记录的 ai_id 为空串，仍按旧 bank_id 同步，不强行归属到某个 AI。
     ai_id: str = Field(default="", index=True)
     platform_id: str = Field(default="")
