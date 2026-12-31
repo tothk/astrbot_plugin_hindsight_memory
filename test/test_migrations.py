@@ -9,6 +9,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import sqlite3
+
 import pytest
 from astrbot_plugin_hindsight_memory.config.plugin_paths import PluginPaths
 from astrbot_plugin_hindsight_memory.db.migrations import (
@@ -164,6 +167,111 @@ def test_fresh_db_gets_current_version(workdir):
     assert run_migrations(engine) == CURRENT_VERSION
     engine.dispose()
     assert _read_version(db_file) == CURRENT_VERSION
+
+
+def test_migration_creates_backup_and_sha3_checksum(workdir):
+    """升级前必须留下旧库快照，并附 SHA3-256 校验文件。"""
+    db_file = workdir / "legacy.db"
+    _make_legacy(db_file, rows=2)
+
+    engine = _make_engine(db_file)
+    assert run_migrations(engine) == CURRENT_VERSION
+    engine.dispose()
+
+    backup_dir = workdir / "backups"
+    backups = list(backup_dir.glob("*.db"))
+    checksums = list(backup_dir.glob("*.sha3-256"))
+    assert len(backups) == 1
+    assert len(checksums) == 1
+    backup = backups[0]
+    checksum = checksums[0]
+    assert backup.name.startswith(f"legacy.v{BASELINE_VERSION}.")
+    assert checksum.name == f"{backup.name}.sha3-256"
+    expected = hashlib.sha3_256(backup.read_bytes()).hexdigest()
+    assert checksum.read_text(encoding="utf-8").strip() == expected
+
+    conn = sqlite3.connect(backup)
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == BASELINE_VERSION
+        assert conn.execute("SELECT COUNT(*) FROM rawmessage").fetchone()[0] == 2
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(rawmessage)")}
+        assert "operation_id" not in columns
+    finally:
+        conn.close()
+
+    # 已是最新版本的库再次启动时，不应重复制造备份。
+    engine = _make_engine(db_file)
+    assert run_migrations(engine) == CURRENT_VERSION
+    engine.dispose()
+    assert len(list(backup_dir.glob("*.db"))) == 1
+
+
+def test_fresh_db_does_not_create_backup(workdir):
+    """全新库没有需要保护的历史数据，不生成备份。"""
+    db_file = workdir / "new.db"
+    engine = _make_engine(db_file)
+    assert run_migrations(engine) == CURRENT_VERSION
+    engine.dispose()
+    assert not (workdir / "backups").exists()
+
+
+def test_backup_includes_wal_content(workdir):
+    """备份通过 SQLite backup API 完成，必须包含尚未 checkpoint 的 WAL 数据。"""
+    db_file = workdir / "wal.db"
+    conn = sqlite3.connect(db_file)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA wal_autocheckpoint=0")
+        for statement in LEGACY_DDL.strip().split(";"):
+            if statement.strip():
+                conn.execute(statement)
+        conn.execute(
+            "INSERT INTO rawmessage (record_date, document_id, sender_id,"
+            " persona_id, role, raw_message, message_sent_time,"
+            " content_hash, flushed)"
+            " VALUES ('2026-11-01', 'doc', 'sender', 'default', 'user',"
+            " 'wal-only', '2026-11-01T10:00:00+08:00', 'hash-wal', 0)"
+        )
+        conn.commit()
+        wal = db_file.with_name(f"{db_file.name}-wal")
+        assert wal.exists() and wal.stat().st_size > 0
+
+        engine = _make_engine(db_file)
+        try:
+            assert run_migrations(engine) == CURRENT_VERSION
+        finally:
+            engine.dispose()
+    finally:
+        conn.close()
+
+    backups = list((workdir / "backups").glob("*.db"))
+    assert len(backups) == 1
+    check = sqlite3.connect(backups[0])
+    try:
+        assert check.execute("PRAGMA user_version").fetchone()[0] == BASELINE_VERSION
+        assert check.execute("SELECT raw_message FROM rawmessage").fetchall() == [
+            ("wal-only",)
+        ]
+    finally:
+        check.close()
+
+
+def test_backup_failure_aborts_migration(workdir):
+    """备份写不出来时不能继续改结构。"""
+    db_file = workdir / "blocked.db"
+    _make_legacy(db_file, rows=1)
+    (workdir / "backups").write_text("not a directory", encoding="utf-8")
+
+    engine = _make_engine(db_file)
+    try:
+        with pytest.raises(RuntimeError, match="迁移前备份失败"):
+            run_migrations(engine)
+    finally:
+        engine.dispose()
+
+    assert _read_version(db_file) == BASELINE_VERSION
+    assert "operation_id" not in _read_columns(db_file)
+    assert _read_rows(db_file)[0]["raw_message"] == "第 0 句话"
 
 
 def test_legacy_db_is_upgraded_without_losing_data(workdir):

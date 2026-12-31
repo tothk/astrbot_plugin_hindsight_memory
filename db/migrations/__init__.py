@@ -20,6 +20,7 @@ from collections.abc import Callable
 from sqlalchemy import Engine
 from sqlalchemy.engine import Connection
 
+from .backup import backup_database_before_migration
 from .sql_utils import (
     columns_of,
     get_user_version,
@@ -96,6 +97,9 @@ def _detect_baseline(conn: Connection, log=None) -> int:
 def run_migrations(engine: Engine, log=None) -> int:
     """把数据库升到 ``CURRENT_VERSION``。
 
+    需要升级时先用 SQLite backup API 备份当前数据库，并写入 SHA3-256
+    校验文件；备份失败则中止升级。
+
     Args:
         engine: 指向本插件 sqlite 文件的引擎。
         log: 可选的日志对象（提供 info/warning），记录每一步的进展。
@@ -116,6 +120,8 @@ def run_migrations(engine: Engine, log=None) -> int:
             f"数据库结构版本 v{version} 高于插件支持的 v{CURRENT_VERSION}，"
             "可能是插件被降级了。请升级插件，或从备份恢复数据库。"
         )
+    if version < CURRENT_VERSION:
+        backup_database_before_migration(engine, version, log)
 
     with engine.connect() as conn:
         while version < CURRENT_VERSION:
