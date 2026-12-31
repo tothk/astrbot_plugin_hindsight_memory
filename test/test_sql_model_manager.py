@@ -4,8 +4,6 @@
 （按 id 升序、只取待投递、三态转换、按归属回写）正是要靠真实 SQL 才能验证的。
 """
 
-from sqlmodel import Session, select
-
 from astrbot_plugin_hindsight_memory.db.models.models import (
     FLUSHED_DONE,
     FLUSHED_ENQUEUED,
@@ -13,6 +11,7 @@ from astrbot_plugin_hindsight_memory.db.models.models import (
     RawMessage,
 )
 from astrbot_plugin_hindsight_memory.hindsight.client import RetainResult
+from sqlmodel import Session, select
 
 
 def make_raw(
@@ -178,9 +177,7 @@ class TestEnqueueAndResolve:
     def test_mark_enqueued_writes_batch_record(self, sql) -> None:
         first = sql.insert_raw(make_raw(text="一"))
         second = sql.insert_raw(make_raw(text="二"))
-        claimed = sql.mark_enqueued(
-            [first.id, second.id], operation_id="op-1"
-        )
+        claimed = sql.mark_enqueued([first.id, second.id], operation_id="op-1")
         # 返回值是「认领到的主键」而不是行数：调用方要据此过滤原批次，
         # 只把真正属于这一次的行交给服务端。
         assert claimed == [first.id, second.id]
@@ -205,9 +202,7 @@ class TestEnqueueAndResolve:
         assert sql.mark_enqueued([first.id], operation_id="op-other") == [first.id]
 
         # 后到的一路拿着同一批 id 来认领：第一行不该被它拿走
-        claimed = sql.mark_enqueued(
-            [first.id, second.id], operation_id="op-late"
-        )
+        claimed = sql.mark_enqueued([first.id, second.id], operation_id="op-late")
         assert claimed == [second.id]
         # 凭据表的行号区间也只覆盖真正认领到的那一段
         late = [op for op in sql.pending_operations() if op.operation_id == "op-late"]
@@ -327,7 +322,10 @@ class TestEnqueueAndResolve:
     def test_resolve_failed_keeps_rows_enqueued(self, sql) -> None:
         row = sql.insert_raw(make_raw(text="一"))
         sql.mark_enqueued([row.id], operation_id="op-1")
-        assert sql.resolve_operation("op-1", status="failed", error="boom", attempts=1) == 1
+        assert (
+            sql.resolve_operation("op-1", status="failed", error="boom", attempts=1)
+            == 1
+        )
         pending = sql.pending_operations()
         assert len(pending) == 1
         assert pending[0].status == "failed"
@@ -371,9 +369,7 @@ class TestEnqueueAndResolve:
         assert len(first) == 100
 
         rest = sql.pending_operations(limit=100, after_id=first[-1].id)
-        assert [op.operation_id for op in rest] == [
-            f"op-{i}" for i in range(100, 105)
-        ]
+        assert [op.operation_id for op in rest] == [f"op-{i}" for i in range(100, 105)]
 
 
 class TestInsertMany:
@@ -425,7 +421,9 @@ class TestInsertMany:
         assert row.sender_id == "10001"
         assert row.content_hash == "hash-别过期"
 
-    def test_integrity_error_falls_back_to_single_inserts(self, sql, monkeypatch) -> None:
+    def test_integrity_error_falls_back_to_single_inserts(
+        self, sql, monkeypatch
+    ) -> None:
         # 竞态：筛选之后、commit 之前，别人抢先插入了同样的内容。
         # 这里把「查重」屏蔽掉来复现那个窗口，再让真实唯一索引把 commit 打回来。
         sql.insert_raw(make_raw(text="抢先一步"))
@@ -455,14 +453,14 @@ class TestCrashRecovery:
     """崩在「凭据已落库、请求没到」的那个窗口里，下一轮能自愈。"""
 
     async def test_lost_submission_is_released_then_retried(self, sql, log) -> None:
-        from sqlmodel import Session, select
-
         from astrbot_plugin_hindsight_memory.db.models.models import SyncOperation
         from astrbot_plugin_hindsight_memory.hindsight.client import (
             HindsightConnectionError,
             HindsightOperationNotFoundError,
         )
         from astrbot_plugin_hindsight_memory.hindsight.sync import HindsightSync
+        from sqlmodel import Session, select
+
         class FlakyClient:
             """第一次提交「丢包」，之后恢复正常。"""
 
@@ -470,15 +468,21 @@ class TestCrashRecovery:
                 self.operation_ids: list[str] = []
                 self.submitted: set[str] = set()
 
-            async def retain(self, bank_id, items, *, is_async=True, operation_id=None, **_):
+            async def retain(
+                self, bank_id, items, *, is_async=True, operation_id=None, **_
+            ):
                 self.operation_ids.append(operation_id)
                 if len(self.operation_ids) == 1:
                     # 请求发出后进程就没了：服务端从没收到过这个 id
                     raise HindsightConnectionError("进程被卸载")
                 self.submitted.add(operation_id)
                 return RetainResult(
-                    success=True, bank_id=bank_id, items_count=len(items),
-                    is_async=is_async, usage={}, operation_id=operation_id,
+                    success=True,
+                    bank_id=bank_id,
+                    items_count=len(items),
+                    is_async=is_async,
+                    usage={},
+                    operation_id=operation_id,
                 )
 
             async def get_operation(self, bank_id, operation_id, *, timeout=None):

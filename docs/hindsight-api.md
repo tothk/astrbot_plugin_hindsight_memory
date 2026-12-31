@@ -447,6 +447,8 @@ await client.retain(bank_id, items, is_async=True, operation_id=operation_id)
 
 对账与投递共用一把进程内的锁，且周期对账**不投递新内容**——两件事的正交性一旦被打破（比如对账顺手投一批），失败重试的语义就说不清了。
 
+多机器人时按记忆库分别投递与对账：`rawmessage.bank_id` 与 `syncoperation.bank_id` 记录归属，认领待投递记录时还要校验记录仍属于当前批次的目标库，避免切换记忆库后把记录提交到旧库。一个库失败不会中止其他库的同步，所有库的错误会汇总返回。
+
 > 实测教训：这一版之前对账只挂在每日 00:05。有一批记录在服务端早已 `completed`，本地却停在 `flushed=1` 挂了两天，日志上完全看不出来——因为积压触发按单条正文长度累加，短对话攒不满 `sync_batch_chars` 就永远不触发。加上启动补投与周期对账后，最长挂 5 分钟。
 
 ### 8.5 记忆库不存在时要主动创建
@@ -488,6 +490,9 @@ except HindsightBankNotFoundError:              # 404 单独成一个异常类�
 | `message_sent_time` | 每行括号内的时间。**不是** item 的 `timestamp` |
 | `document_id` | 原样作为 `document_id`（本项目格式 `日期:umo`） |
 | `record_date` | 派生出 item 的 `timestamp`：`{record_date}T00:00:00{时区}`。用 `record_date` 而不是 `message_sent_time[:10]`，因为前者写入时已按本机时区算好、与 `document_id` 同源 |
+| `ai_id` | 机器人账号的稳定身份，由平台实例 ID 与机器人账号 ID 生成；人格不参与 |
+| `platform_id` / `bot_id` | 机器人账号的来源信息，用于归属；展示用的平台名称保存在 `aiprofile.platform_name` |
+| `bank_id` | 投递、对账与召回使用的 Hindsight 记忆库；旧记录的 AI 身份为空，继续使用升级前的共享库 |
 
 ### 8.7 记忆事实为什么是英文的，怎么改成中文
 
