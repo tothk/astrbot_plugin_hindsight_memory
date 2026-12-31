@@ -105,19 +105,8 @@ if (!bridge) {
     return platformTypeLabel(item?.platform_name || item?.platform_id || "");
   }
 
-  function platformFull(item) {
-    const short = platformShort(item);
-    if (item?.platform_id && item.platform_id !== short) {
-      return `${short} · ${item.platform_id}`;
-    }
-    return short;
-  }
-
-  function botDisplay(item) {
-    if (item?.account_hint) {
-      return `${t("identity.account", "Account")} ${item.account_hint}`;
-    }
-    return item?.bot_id || "—";
+  function robotName(item) {
+    return item?.platform_id || item?.bot_id || "—";
   }
 
   function profileAsCatalogItem(profile) {
@@ -165,7 +154,7 @@ if (!bridge) {
   }
 
   function contextOptionLabel(item) {
-    const parts = [platformShort(item), botDisplay(item)];
+    const parts = [robotName(item), platformShort(item)];
     if (!item.has_profile) {
       parts.push(t("ai_banks.not_configured", "Not enabled"));
     } else if (!item.bank_confirmed) {
@@ -493,8 +482,8 @@ if (!bridge) {
     input.placeholder = item.has_profile
       ? t("ai_settings.bank_placeholder_keep", "Current memory bank ID")
       : t("ai_settings.bank_placeholder_new", "Leave blank to generate a UUIDv7");
-    appendSummaryRow(container, "ai_settings.platform", "Platform instance", platformFull(item));
-    appendSummaryRow(container, "ai_settings.bot", "Robot account", botDisplay(item));
+    appendSummaryRow(container, "ai_settings.name", "Robot name", robotName(item));
+    appendSummaryRow(container, "ai_settings.platform", "Platform", platformShort(item));
     appendSummaryRow(container, "ai_settings.status", "Status", statusText);
     setText("ai-settings-status", statusText);
 
@@ -810,16 +799,16 @@ if (!bridge) {
       `persona-card${configured ? "" : " is-unconfigured"}`,
     );
     const top = makeElement("div", "persona-top");
-    const displayName = platformShort(item);
+    const displayName = robotName(item);
     const avatar = makeElement(
       "span",
       "persona-avatar",
-      Array.from(displayName)[0] || "?",
+      Array.from(platformShort(item))[0] || "?",
     );
     const titleWrap = makeElement("div", "persona-title");
     titleWrap.append(
       makeElement("p", "persona-name", displayName),
-      makeElement("p", "persona-id", botDisplay(item)),
+      makeElement("p", "persona-id", platformShort(item)),
     );
     const status = makeElement(
       "span",
@@ -873,7 +862,7 @@ if (!bridge) {
         assignedItem
           ? fmt(
               "ai_banks.legacy_assigned",
-              { name: `${platformShort(assignedItem)} · ${botDisplay(assignedItem)}` },
+              { name: `${robotName(assignedItem)} · ${platformShort(assignedItem)}` },
               "Used by {name}",
             )
           : t("ai_banks.legacy_unassigned", "Not assigned to any AI"),
@@ -1064,10 +1053,10 @@ if (!bridge) {
         ? catalogItem(record.ai_id) || profileAsCatalogItem(record)
         : null;
       const aiName = item
-        ? platformShort(item)
+        ? robotName(item)
         : t("recent.legacy_records", "Legacy shared records");
       const aiSub = item
-        ? botDisplay(item)
+        ? platformShort(item)
         : "";
       aiCell.append(
         makeElement("strong", "", aiName),

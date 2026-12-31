@@ -49,9 +49,6 @@
         "qq_official_webhook": "QQ Official (Webhook)",
         "aiocqhttp": "OneBot v11"
       },
-      "identity": {
-        "account": "Account"
-      },
       "context": {
         "label": "Robot",
         "placeholder": "No robots available"
@@ -162,8 +159,8 @@
         "title": "Robot memory settings",
         "subtitle": "Configure a memory bank for the selected robot account. Persona changes do not change memory ownership.",
         "identity_title": "Selected robot",
-        "platform": "Platform instance",
-        "bot": "Robot account",
+        "name": "Robot name",
+        "platform": "Platform",
         "status": "Status",
         "status_configured": "Configured",
         "status_unconfigured": "Needs configuration",

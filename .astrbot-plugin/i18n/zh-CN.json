@@ -49,9 +49,6 @@
         "qq_official_webhook": "QQ 官方机器人（Webhook）",
         "aiocqhttp": "OneBot v11"
       },
-      "identity": {
-        "account": "账号"
-      },
       "context": {
         "label": "机器人",
         "placeholder": "暂无可用机器人"
@@ -162,8 +159,8 @@
         "title": "机器人记忆库设置",
         "subtitle": "为所选机器人账号单独配置记忆库；人格不影响记忆归属。",
         "identity_title": "当前机器人",
+        "name": "机器人名称",
         "platform": "平台实例",
-        "bot": "机器人账号",
         "status": "状态",
         "status_configured": "已配置",
         "status_unconfigured": "待配置",
