@@ -63,7 +63,7 @@ class FakeRegistry:
     def __init__(self, bank_confirmed: bool = True) -> None:
         self.bank_confirmed = bank_confirmed
 
-    async def ensure_for_event(self, event, persona_id):
+    async def ensure_for_event(self, event):
         return SimpleNamespace(
             ai_id="ai-1",
             bank_id="bank-ai-1",

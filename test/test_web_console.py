@@ -77,9 +77,7 @@ class FakeStore:
     def list_ai_profiles(self):
         return list(self.profiles)
 
-    def create_ai_profile(
-        self, ai_id, platform_id, platform_name, bot_id, persona_id, bank_id=""
-    ):
+    def create_ai_profile(self, ai_id, platform_id, platform_name, bot_id, bank_id=""):
         if any(profile.ai_id == ai_id for profile in self.profiles):
             raise ValueError("该 AI 记忆库已存在")
         profile = make_profile(
@@ -87,7 +85,6 @@ class FakeStore:
             platform_id=platform_id,
             platform_name=platform_name,
             bot_id=bot_id,
-            persona_id=persona_id,
             bank_id=bank_id or "bank-created",
         )
         self.profiles.append(profile)
@@ -223,7 +220,6 @@ def make_profile(
     platform_id: str = "qq-instance",
     platform_name: str = "QQ",
     bot_id: str = "bot-1",
-    persona_id: str = "fish",
     bank_id: str = "bank-1",
     bank_confirmed: bool = True,
 ):
@@ -232,7 +228,6 @@ def make_profile(
         platform_id=platform_id,
         platform_name=platform_name,
         bot_id=bot_id,
-        persona_id=persona_id,
         bank_id=bank_id,
         bank_confirmed=bank_confirmed,
     )
@@ -276,14 +271,12 @@ async def test_overview_aggregates_totals_ai_profiles_and_operations() -> None:
             "fish-ai",
             platform_id="qq-1",
             bot_id="bot-fish",
-            persona_id="fish",
             bank_id="bank-fish",
         ),
         make_profile(
             "cat-ai",
             platform_id="qq-1",
             bot_id="bot-cat",
-            persona_id="cat",
             bank_id="bank-cat",
             bank_confirmed=False,
         ),
@@ -316,7 +309,7 @@ async def test_overview_aggregates_totals_ai_profiles_and_operations() -> None:
     assert data["operations"]["failed"] == 2
     assert data["operations"]["total"] == 3
     assert [item["ai_id"] for item in data["ai_profiles"]] == ["fish-ai", "cat-ai"]
-    assert [item["persona_name"] for item in data["ai_profiles"]] == ["鱼", "猫猫"]
+    assert all("persona_id" not in item for item in data["ai_profiles"])
     assert data["ai_profiles"][0]["bank_id"] == "bank-fish"
     assert [item["bank_confirmed"] for item in data["ai_profiles"]] == [True, False]
     assert data["ai_profiles"][0]["total"] == 2
@@ -340,11 +333,10 @@ async def test_create_and_update_ai_bank_api() -> None:
             "platform_id": "qq-1",
             "platform_name": "QQ",
             "bot_id": "bot-1",
-            "persona_id": "fish",
         }
     )
 
-    scope = build_ai_scope("qq-1", "QQ", "bot-1", "fish")
+    scope = build_ai_scope("qq-1", "QQ", "bot-1")
     assert created["ai_id"] == scope.ai_id
     assert created["bank_id"] == "bank-created"
     assert created["bank_confirmed"] is True

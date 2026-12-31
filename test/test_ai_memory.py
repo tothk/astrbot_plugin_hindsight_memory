@@ -36,10 +36,10 @@ class FakeRegistry:
 
     def __init__(self, profile) -> None:
         self.profile = profile
-        self.calls: list[tuple[object, str]] = []
+        self.calls: list[object] = []
 
-    async def ensure_for_event(self, event, persona_id):
-        self.calls.append((event, persona_id))
+    async def ensure_for_event(self, event):
+        self.calls.append(event)
         return self.profile
 
 
@@ -158,39 +158,37 @@ def test_new_uuid7_has_version_variant_and_is_unique() -> None:
         assert parsed.variant == uuid.RFC_4122
 
 
-def test_build_ai_scope_separates_platform_bot_and_persona() -> None:
-    base = build_ai_scope("qq-1", "QQ", "bot-1", "fish")
+def test_build_ai_scope_identifies_robot_by_platform_and_account() -> None:
+    base = build_ai_scope("qq-1", "QQ", "bot-1")
 
-    assert base == build_ai_scope(" qq-1 ", "QQ", "bot-1", " fish ")
-    assert base.ai_id == build_ai_scope("qq-1", "另一个显示名", "bot-1", "fish").ai_id
+    assert base == build_ai_scope(" qq-1 ", "QQ", "bot-1")
+    assert base.ai_id == build_ai_scope("qq-1", "另一个显示名", "bot-1").ai_id
     assert (
         len(
             {
                 base.ai_id,
-                build_ai_scope("qq-1", "QQ", "bot-2", "fish").ai_id,
-                build_ai_scope("qq-1", "QQ", "bot-1", "cat").ai_id,
-                build_ai_scope("qq-2", "QQ", "bot-1", "fish").ai_id,
+                build_ai_scope("qq-1", "QQ", "bot-2").ai_id,
+                build_ai_scope("qq-2", "QQ", "bot-1").ai_id,
             }
         )
-        == 4
+        == 3
     )
-    assert build_ai_scope("qq-1", "QQ", "bot-1", "").persona_id == "default"
+    assert build_ai_scope("qq-1", "QQ", "").bot_id == "qq-1"
 
 
 def test_scope_from_event_reads_platform_and_bot_identity() -> None:
     event = FakeEvent()
 
-    scope = scope_from_event(event, "fish")
+    scope = scope_from_event(event)
 
     assert scope.platform_id == "qq-instance"
     assert scope.platform_name == "qq_official"
     assert scope.bot_id == "bot-1"
-    assert scope.persona_id == "fish"
 
 
 async def test_registry_reuses_profile_for_same_ai(sql) -> None:
     registry = AIScopeRegistry(sql)
-    scope = build_ai_scope("qq-1", "QQ", "bot-1", "fish")
+    scope = build_ai_scope("qq-1", "QQ", "bot-1")
 
     first = await registry.ensure(scope)
     second = await registry.ensure(scope)
@@ -203,8 +201,8 @@ async def test_registry_reuses_profile_for_same_ai(sql) -> None:
 
 
 def test_update_ai_bank_only_reroutes_pending_rows(sql) -> None:
-    first = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a", "fish")
-    second = sql.ensure_ai_profile("ai-b", "qq-2", "QQ", "bot-b", "cat")
+    first = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a")
+    second = sql.ensure_ai_profile("ai-b", "qq-2", "QQ", "bot-b")
     old_bank = first.bank_id
     sql.insert_many(
         [
@@ -244,14 +242,14 @@ def test_update_ai_bank_only_reroutes_pending_rows(sql) -> None:
 
 
 def test_explicit_profile_creation_is_confirmed(sql) -> None:
-    profile = sql.create_ai_profile("ai-explicit", "qq-1", "QQ", "bot-1", "fish")
+    profile = sql.create_ai_profile("ai-explicit", "qq-1", "QQ", "bot-1")
 
     assert profile.bank_confirmed is True
     assert sql.list_sync_bank_ids() == [profile.bank_id]
 
 
 def test_update_to_bank_with_same_message_drops_duplicate_pending(sql) -> None:
-    profile = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a", "fish")
+    profile = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a")
     sql.insert_many(
         [
             make_raw("同一句话", bank_id=profile.bank_id, ai_id="ai-a"),
@@ -267,8 +265,8 @@ def test_update_to_bank_with_same_message_drops_duplicate_pending(sql) -> None:
 
 
 def test_same_text_in_different_banks_is_not_deduplicated(sql) -> None:
-    first = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a", "fish")
-    second = sql.ensure_ai_profile("ai-b", "qq-2", "QQ", "bot-b", "cat")
+    first = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a")
+    second = sql.ensure_ai_profile("ai-b", "qq-2", "QQ", "bot-b")
 
     saved = sql.insert_many(
         [
@@ -305,7 +303,7 @@ def test_reopening_store_backfills_legacy_operation_bank(paths, log) -> None:
 
 
 async def test_unconfigured_ai_holds_records_until_confirmed(sql, log) -> None:
-    profile = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a", "fish")
+    profile = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a")
     sql.insert_many([make_raw("等待配置", bank_id=profile.bank_id, ai_id="ai-a")])
     client = RecordingClient()
     sync = MultiBankSync(
@@ -338,8 +336,8 @@ async def test_unconfigured_ai_holds_records_until_confirmed(sql, log) -> None:
 async def test_multi_bank_sync_routes_records_and_reconciles_each_bank(
     sql, log
 ) -> None:
-    first = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a", "fish")
-    second = sql.ensure_ai_profile("ai-b", "qq-2", "QQ", "bot-b", "cat")
+    first = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a")
+    second = sql.ensure_ai_profile("ai-b", "qq-2", "QQ", "bot-b")
     sql.update_ai_bank("ai-a", first.bank_id)
     sql.update_ai_bank("ai-b", second.bank_id)
     sql.insert_many(
@@ -376,8 +374,8 @@ async def test_multi_bank_sync_routes_records_and_reconciles_each_bank(
 
 
 async def test_multi_bank_submit_records_groups_explicit_rows_by_bank(sql, log) -> None:
-    first = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a", "fish")
-    second = sql.ensure_ai_profile("ai-b", "qq-2", "QQ", "bot-b", "cat")
+    first = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a")
+    second = sql.ensure_ai_profile("ai-b", "qq-2", "QQ", "bot-b")
     sql.update_ai_bank("ai-a", first.bank_id)
     sql.update_ai_bank("ai-b", second.bank_id)
     rows = sql.insert_many(
@@ -423,7 +421,6 @@ async def test_capture_writes_profile_identity_to_both_sides(monkeypatch, log) -
         platform_id="qq-instance",
         platform_name="qq_official",
         bot_id="bot-1",
-        persona_id="fish",
         bank_id="bank-fish",
     )
     registry = FakeRegistry(profile)
@@ -447,7 +444,7 @@ async def test_capture_writes_profile_identity_to_both_sides(monkeypatch, log) -
     await messages.capture_user(event)
     await messages.capture_reply(event, reply)
 
-    assert [called[1] for called in registry.calls] == ["fish", "fish"]
+    assert len(registry.calls) == 2
     assert [row.role for row in recorder.rows] == ["user", "llm"]
     for row in recorder.rows:
         assert row.ai_id == "ai-1"

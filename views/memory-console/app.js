@@ -120,18 +120,6 @@ if (!bridge) {
     return item?.bot_id || "—";
   }
 
-  function personaDisplay(item) {
-    const personaId = item?.persona_id || "";
-    if (!personaId) {
-      return t("ai_banks.unknown", "Unidentified persona");
-    }
-    if (personaId === "default") {
-      return `${t("identity.default_persona", "Default persona")} (default)`;
-    }
-    const name = item?.persona_name || personaId;
-    return name === personaId ? personaId : `${name} (${personaId})`;
-  }
-
   function profileAsCatalogItem(profile) {
     return {
       ai_id: profile.ai_id,
@@ -139,8 +127,6 @@ if (!bridge) {
       platform_name: profile.platform_name || profile.platform_id || "",
       bot_id: profile.bot_id || "",
       account_hint: "",
-      persona_id: profile.persona_id || "",
-      persona_name: profile.persona_name || profile.persona_id || "",
       has_profile: true,
       bank_id: profile.bank_id || "",
       bank_confirmed: Boolean(profile.bank_confirmed),
@@ -179,7 +165,7 @@ if (!bridge) {
   }
 
   function contextOptionLabel(item) {
-    const parts = [personaDisplay(item), platformShort(item), botDisplay(item)];
+    const parts = [platformShort(item), botDisplay(item)];
     if (!item.has_profile) {
       parts.push(t("ai_banks.not_configured", "Not enabled"));
     } else if (!item.bank_confirmed) {
@@ -211,7 +197,7 @@ if (!bridge) {
     }
     select.replaceChildren();
     if (!state.catalog.length) {
-      select.add(new Option(t("context.placeholder", "No robots or personas found"), ""));
+      select.add(new Option(t("context.placeholder", "No robots found"), ""));
       select.disabled = true;
       state.selectedAiId = null;
       return;
@@ -478,7 +464,7 @@ if (!bridge) {
           "empty-state",
           t(
             "ai_settings.empty",
-            "No robots or personas are available. Configure a platform and persona in AstrBot first.",
+            "No robots are available. Configure a platform in AstrBot first.",
           ),
         ),
       );
@@ -509,7 +495,6 @@ if (!bridge) {
       : t("ai_settings.bank_placeholder_new", "Leave blank to generate a UUIDv7");
     appendSummaryRow(container, "ai_settings.platform", "Platform instance", platformFull(item));
     appendSummaryRow(container, "ai_settings.bot", "Robot account", botDisplay(item));
-    appendSummaryRow(container, "ai_settings.persona", "Persona", personaDisplay(item));
     appendSummaryRow(container, "ai_settings.status", "Status", statusText);
     setText("ai-settings-status", statusText);
 
@@ -671,7 +656,7 @@ if (!bridge) {
     const item = selectedCatalogItem();
     if (!item) {
       showAiSettingsError(
-        t("ai_settings.no_selection", "Select a robot and persona first."),
+        t("ai_settings.no_selection", "Select a robot first."),
       );
       return;
     }
@@ -697,7 +682,6 @@ if (!bridge) {
           platform_id: item.platform_id,
           platform_name: item.platform_name,
           bot_id: item.bot_id,
-          persona_id: item.persona_id,
           bank_id: bank,
         });
       }
@@ -826,7 +810,7 @@ if (!bridge) {
       `persona-card${configured ? "" : " is-unconfigured"}`,
     );
     const top = makeElement("div", "persona-top");
-    const displayName = personaDisplay(item);
+    const displayName = platformShort(item);
     const avatar = makeElement(
       "span",
       "persona-avatar",
@@ -835,11 +819,7 @@ if (!bridge) {
     const titleWrap = makeElement("div", "persona-title");
     titleWrap.append(
       makeElement("p", "persona-name", displayName),
-      makeElement(
-        "p",
-        "persona-id",
-        `${platformShort(item)} · ${botDisplay(item)}`,
-      ),
+      makeElement("p", "persona-id", botDisplay(item)),
     );
     const status = makeElement(
       "span",
@@ -893,7 +873,7 @@ if (!bridge) {
         assignedItem
           ? fmt(
               "ai_banks.legacy_assigned",
-              { name: `${personaDisplay(assignedItem)} · ${platformShort(assignedItem)}` },
+              { name: `${platformShort(assignedItem)} · ${botDisplay(assignedItem)}` },
               "Used by {name}",
             )
           : t("ai_banks.legacy_unassigned", "Not assigned to any AI"),
@@ -993,7 +973,7 @@ if (!bridge) {
       fmt(
         "legacy.body",
         { count: legacy.total ?? 0 },
-        "The legacy shared bank still holds {count} records. Choose it for the matching robot and persona in settings, or select a new bank. The legacy bank will be kept.",
+        "The legacy shared bank still holds {count} records. Choose it for the matching robot in settings, or select a new bank. The legacy bank will be kept.",
       ),
     );
     setText("legacy-banner-settings-label", t("legacy.action", "Open settings"));
@@ -1084,11 +1064,11 @@ if (!bridge) {
         ? catalogItem(record.ai_id) || profileAsCatalogItem(record)
         : null;
       const aiName = item
-        ? personaDisplay(item)
-        : record.persona_name || record.persona_id || t("ai_banks.unknown", "Unidentified persona");
-      const aiSub = item
-        ? `${platformShort(item)} · ${botDisplay(item)}`
+        ? platformShort(item)
         : t("recent.legacy_records", "Legacy shared records");
+      const aiSub = item
+        ? botDisplay(item)
+        : "";
       aiCell.append(
         makeElement("strong", "", aiName),
         makeElement("span", "", aiSub),

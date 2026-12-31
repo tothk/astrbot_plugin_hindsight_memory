@@ -241,7 +241,6 @@ class SqlModelManager:
         platform_id: str,
         platform_name: str,
         bot_id: str,
-        persona_id: str,
     ) -> AIProfile:
         """Return the profile for an AI scope, creating it with a UUIDv7 bank."""
         now = datetime.now().astimezone().isoformat(timespec="seconds")
@@ -262,7 +261,6 @@ class SqlModelManager:
                 platform_id=platform_id,
                 platform_name=platform_name,
                 bot_id=bot_id,
-                persona_id=persona_id,
                 bank_id=new_uuid7(),
                 bank_confirmed=False,
                 created_at=now,
@@ -287,7 +285,6 @@ class SqlModelManager:
         platform_id: str,
         platform_name: str,
         bot_id: str,
-        persona_id: str,
         bank_id: str = "",
     ) -> AIProfile:
         """Create an explicit AI profile; blank bank IDs get a UUIDv7."""
@@ -305,7 +302,6 @@ class SqlModelManager:
                 platform_id=platform_id,
                 platform_name=platform_name,
                 bot_id=bot_id,
-                persona_id=persona_id,
                 bank_id=wanted_bank,
                 bank_confirmed=True,
                 created_at=now,

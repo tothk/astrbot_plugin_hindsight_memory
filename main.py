@@ -70,10 +70,10 @@ _TOOL_USE_HINT = (
 )
 
 
-async def _ensure_ai_profile(registry, event, persona_id: str, log=None):
+async def _ensure_ai_profile(registry, event, log=None):
     """Resolve the active AI profile; failures only log and skip memory."""
     try:
-        return await registry.ensure_for_event(event, persona_id)
+        return await registry.ensure_for_event(event)
     except Exception as exc:
         if log is not None:
             log.error(f"解析当前 AI 记忆库失败: {exc}")
@@ -268,11 +268,9 @@ class HindsightMemory(Star):
         text = event.message_str
         if not text:
             return
-        persona_id = await persona_from_conversation(self.context, event)
         profile = await _ensure_ai_profile(
             self._ai_registry,
             event,
-            persona_id,
             getattr(self, "logger", None),
         )
         if profile is None:
@@ -326,11 +324,9 @@ class HindsightMemory(Star):
 
         # 复用自动召回的整条链路：它已经带了预算、类型过滤、超时与库不存在的
         # 兜底，返回的文本也已经是可读的「【相关记忆】…」格式。
-        persona_id = await persona_from_conversation(self.context, event)
         profile = await _ensure_ai_profile(
             self._ai_registry,
             event,
-            persona_id,
             getattr(self, "logger", None),
         )
         if profile is None:
@@ -376,7 +372,6 @@ class HindsightMemory(Star):
         profile = await _ensure_ai_profile(
             self._ai_registry,
             event,
-            persona_id,
             getattr(self, "logger", None),
         )
         if profile is None:
@@ -400,7 +395,7 @@ class HindsightMemory(Star):
                 sender_name=bot_name,
                 text=line,
                 umo=event.unified_msg_origin,
-                persona_id=profile.persona_id,
+                persona_id=persona_id or "",
                 ai_id=profile.ai_id,
                 platform_id=profile.platform_id,
                 bot_id=profile.bot_id,

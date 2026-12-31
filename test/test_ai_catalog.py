@@ -1,4 +1,4 @@
-"""机器人账号与人格目录的发现和聚合测试。"""
+"""机器人账号目录的发现和聚合测试。"""
 
 from types import SimpleNamespace
 
@@ -24,10 +24,9 @@ class FakePlatform:
         return self.client
 
 
-def make_context(platforms, personas):
+def make_context(platforms):
     return SimpleNamespace(
         platform_manager=SimpleNamespace(platform_insts=platforms),
-        persona_manager=SimpleNamespace(personas_v3=personas),
     )
 
 
@@ -35,70 +34,54 @@ def make_profile(
     platform_id: str,
     platform_name: str,
     bot_id: str,
-    persona_id: str,
     *,
     bank_id: str = "bank-1",
     bank_confirmed: bool = False,
 ):
-    scope = build_ai_scope(platform_id, platform_name, bot_id, persona_id)
+    scope = build_ai_scope(platform_id, platform_name, bot_id)
     return SimpleNamespace(
         ai_id=scope.ai_id,
         platform_id=scope.platform_id,
         platform_name=scope.platform_name,
         bot_id=scope.bot_id,
-        persona_id=scope.persona_id,
         bank_id=bank_id,
         bank_confirmed=bank_confirmed,
     )
 
 
-def test_catalog_covers_every_configured_robot_and_persona() -> None:
+def test_catalog_covers_every_configured_robot_account() -> None:
     onebot_client = SimpleNamespace(_wsr_api_clients={"999": object()})
-    onebot_profile = make_profile("onebot-1", "aiocqhttp", "999", "default")
+    onebot_profile = make_profile("onebot-1", "aiocqhttp", "999")
     context = make_context(
         [
             FakePlatform("qq-1", "qq_official", appid="123456"),
             FakePlatform("onebot-1", "aiocqhttp", _client=onebot_client),
-        ],
-        [{"name": "default"}, {"name": "fish"}],
+        ]
     )
 
     candidates = list_ai_candidates(context, [onebot_profile])
-    by_identity = {
-        (
-            item["platform_id"],
-            item["bot_id"],
-            item["persona_id"],
-        ): item
-        for item in candidates
+    by_identity = {(item["platform_id"], item["bot_id"]): item for item in candidates}
+
+    assert set(by_identity) == {
+        ("qq-1", "qq-1"),
+        ("onebot-1", "999"),
     }
-
-    expected = {
-        ("qq-1", "qq-1", "default"),
-        ("qq-1", "qq-1", "fish"),
-        ("onebot-1", "999", "default"),
-        ("onebot-1", "999", "fish"),
-    }
-    assert set(by_identity) == expected
-    assert by_identity[("qq-1", "qq-1", "default")]["account_hint"] == "123456"
-    assert by_identity[("onebot-1", "999", "fish")]["platform_name"] == "aiocqhttp"
+    assert by_identity[("qq-1", "qq-1")]["account_hint"] == "123456"
+    assert by_identity[("onebot-1", "999")]["platform_name"] == "aiocqhttp"
+    assert all("persona_id" not in item for item in candidates)
 
 
-def test_catalog_keeps_observed_profile_bot_without_active_platform() -> None:
-    profile = make_profile("old-platform", "aiocqhttp", "777", "fish")
-    context = make_context([], [])
+def test_catalog_keeps_observed_robot_without_active_platform() -> None:
+    profile = make_profile("old-platform", "aiocqhttp", "777")
+    context = make_context([])
 
     candidates = list_ai_candidates(context, [profile])
 
-    assert any(
-        item["ai_id"] == profile.ai_id
-        and item["platform_id"] == "old-platform"
-        and item["bot_id"] == "777"
-        and item["persona_id"] == "fish"
-        for item in candidates
-    )
-    # No persona manager data still exposes the built-in default persona.
-    assert any(item["persona_id"] == "default" for item in candidates)
+    assert len(candidates) == 1
+    assert candidates[0]["ai_id"] == profile.ai_id
+    assert candidates[0]["platform_id"] == "old-platform"
+    assert candidates[0]["bot_id"] == "777"
+    assert candidates[0]["platform_name"] == "aiocqhttp"
 
 
 class CatalogStore:
@@ -109,16 +92,15 @@ class CatalogStore:
         return list(self.profiles)
 
 
-async def test_console_catalog_merges_profile_state_with_candidates() -> None:
+async def test_console_catalog_merges_profile_state_with_robot_candidates() -> None:
     profile = make_profile(
         "qq-1",
         "qq_official",
         "qq-1",
-        "fish",
         bank_id="bank-fish",
         bank_confirmed=False,
     )
-    missing = build_ai_scope("qq-1", "qq_official", "qq-1", "default")
+    missing = build_ai_scope("qq-1", "qq_official", "qq-2")
     candidates = [
         {
             "ai_id": profile.ai_id,
@@ -126,17 +108,13 @@ async def test_console_catalog_merges_profile_state_with_candidates() -> None:
             "platform_name": "old-display-name",
             "bot_id": "qq-1",
             "account_hint": "123456",
-            "persona_id": "fish",
-            "persona_name": "fish",
         },
         {
             "ai_id": missing.ai_id,
             "platform_id": "qq-1",
             "platform_name": "qq_official",
-            "bot_id": "qq-1",
+            "bot_id": "qq-2",
             "account_hint": "123456",
-            "persona_id": "default",
-            "persona_name": "default",
         },
     ]
     console = MemoryConsole(

@@ -18,7 +18,9 @@ from astrbot_plugin_hindsight_memory.db.migrations import (
     run_migrations,
 )
 from astrbot_plugin_hindsight_memory.db.migrations.v3_to_v4 import sql_v3_to_v4
+from astrbot_plugin_hindsight_memory.db.migrations.v4_to_v5 import sql_v4_to_v5
 from astrbot_plugin_hindsight_memory.db.models.sql_model_manager import SqlModelManager
+from astrbot_plugin_hindsight_memory.hindsight.ids import content_hash, robot_ai_id
 from sqlalchemy import create_engine, text
 
 # v1 的形状：有 content_hash、没有 operation_id，批次归属靠 id 区间。
@@ -264,6 +266,176 @@ def test_v3_ai_profiles_require_confirmation_after_upgrade(workdir):
     assert tuple(row) == ("old-bank", 0)
 
 
+def test_v4_persona_profiles_merge_into_one_robot_bank(workdir):
+    """v4 的机器人+人格档案升级后合并为每机器人一个档案。"""
+    db_file = workdir / "v4-robot-merge.db"
+    engine = _make_engine(db_file)
+    robot_a = robot_ai_id("platform-a", "bot-a")
+    robot_b = robot_ai_id("platform-b", "bot-b")
+    raw_rows = [
+        (
+            1,
+            "doc",
+            "user",
+            "shared",
+            content_hash("doc", "user", "shared", "bank-a"),
+            0,
+            "bank-a",
+            "old-a-fish",
+        ),
+        (
+            2,
+            "doc",
+            "user",
+            "shared",
+            content_hash("doc", "user", "shared", "bank-b"),
+            0,
+            "bank-b",
+            "old-a-cat",
+        ),
+        (
+            3,
+            "doc",
+            "user",
+            "done",
+            content_hash("doc", "user", "done", "bank-a"),
+            2,
+            "bank-a",
+            "old-a-fish",
+        ),
+        (
+            4,
+            "doc",
+            "llm",
+            "queued",
+            content_hash("doc", "llm", "queued", "bank-b"),
+            1,
+            "bank-b",
+            "old-a-cat",
+        ),
+        (
+            5,
+            "doc",
+            "user",
+            "other",
+            content_hash("doc", "user", "other", "bank-c"),
+            0,
+            "bank-c",
+            "old-b-fish",
+        ),
+        (
+            6,
+            "doc",
+            "user",
+            "shared",
+            content_hash("doc", "user", "shared", "bank-legacy"),
+            0,
+            "bank-legacy",
+            "",
+        ),
+    ]
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "CREATE TABLE rawmessage ("
+            "id INTEGER NOT NULL PRIMARY KEY, "
+            "document_id VARCHAR NOT NULL, "
+            "role VARCHAR NOT NULL, "
+            "raw_message VARCHAR NOT NULL, "
+            "content_hash VARCHAR NOT NULL, "
+            "flushed INTEGER NOT NULL, "
+            "bank_id TEXT NOT NULL DEFAULT '', "
+            "ai_id TEXT NOT NULL DEFAULT ''"
+            ")"
+        )
+        conn.exec_driver_sql(
+            "CREATE UNIQUE INDEX ix_rawmessage_content_hash "
+            "ON rawmessage (content_hash)"
+        )
+        conn.exec_driver_sql(
+            "CREATE TABLE aiprofile ("
+            "id INTEGER NOT NULL PRIMARY KEY, "
+            "ai_id TEXT NOT NULL DEFAULT '', "
+            "platform_id TEXT NOT NULL DEFAULT '', "
+            "platform_name TEXT NOT NULL DEFAULT '', "
+            "bot_id TEXT NOT NULL DEFAULT '', "
+            "persona_id TEXT NOT NULL DEFAULT 'default', "
+            "bank_id TEXT NOT NULL DEFAULT '', "
+            "bank_confirmed BOOLEAN NOT NULL DEFAULT 0, "
+            "created_at TEXT NOT NULL DEFAULT '', "
+            "updated_at TEXT NOT NULL DEFAULT ''"
+            ")"
+        )
+        conn.exec_driver_sql(
+            "CREATE UNIQUE INDEX ix_aiprofile_ai_id ON aiprofile (ai_id)"
+        )
+        conn.exec_driver_sql(
+            "CREATE UNIQUE INDEX ix_aiprofile_bank_id ON aiprofile (bank_id)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO aiprofile (id, ai_id, platform_id, platform_name, "
+            "bot_id, persona_id, bank_id, bank_confirmed, created_at, updated_at) "
+            "VALUES "
+            "(1, 'old-a-fish', 'platform-a', 'qq_official', 'bot-a', 'fish', "
+            "'bank-a', 0, 'c1', 'u1'), "
+            "(2, 'old-a-cat', 'platform-a', 'qq_official', 'bot-a', 'cat', "
+            "'bank-b', 1, 'c2', 'u2'), "
+            "(3, 'old-b-fish', 'platform-b', 'aiocqhttp', 'bot-b', 'fish', "
+            "'bank-c', 0, 'c3', 'u3')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO rawmessage (id, document_id, role, raw_message, "
+            "content_hash, flushed, bank_id, ai_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            raw_rows,
+        )
+        conn.exec_driver_sql("PRAGMA user_version = 4")
+
+    assert run_migrations(engine) == CURRENT_VERSION
+    with engine.begin() as conn:
+        profiles = {
+            row["ai_id"]: dict(row)
+            for row in conn.exec_driver_sql(
+                "SELECT * FROM aiprofile ORDER BY id"
+            ).mappings()
+        }
+        rows = {
+            row["id"]: dict(row)
+            for row in conn.exec_driver_sql("SELECT * FROM rawmessage").mappings()
+        }
+        indexes = {
+            row[1] for row in conn.exec_driver_sql("PRAGMA index_list(rawmessage)")
+        }
+        assert "persona_id" not in _read_columns(db_file, "aiprofile")
+        assert set(profiles) == {robot_a, robot_b}
+        assert profiles[robot_a]["id"] == 2
+        assert profiles[robot_a]["bank_id"] == "bank-b"
+        assert profiles[robot_a]["bank_confirmed"] == 1
+        assert profiles[robot_a]["platform_name"] == "qq_official"
+        assert profiles[robot_a]["bot_id"] == "bot-a"
+        assert profiles[robot_b]["bank_id"] == "bank-c"
+        assert profiles[robot_b]["bank_confirmed"] == 0
+
+        assert len(rows) == 5
+        assert 2 not in rows
+        assert rows[1]["ai_id"] == robot_a
+        assert rows[1]["bank_id"] == "bank-b"
+        assert rows[1]["content_hash"] == content_hash(
+            "doc", "user", "shared", "bank-b"
+        )
+        assert rows[3]["ai_id"] == robot_a
+        assert rows[3]["bank_id"] == "bank-a"
+        assert rows[4]["ai_id"] == robot_a
+        assert rows[4]["bank_id"] == "bank-b"
+        assert rows[5]["ai_id"] == robot_b
+        assert rows[6]["ai_id"] == ""
+        assert rows[6]["bank_id"] == "bank-legacy"
+        assert "ix_rawmessage_content_hash" in indexes
+
+        sql_v4_to_v5(conn)
+        assert conn.exec_driver_sql("SELECT COUNT(*) FROM aiprofile").scalar_one() == 2
+        assert conn.exec_driver_sql("SELECT COUNT(*) FROM rawmessage").scalar_one() == 5
+    engine.dispose()
+
+
 def test_downgrade_is_refused(workdir):
     """库版本比插件新时直接报错，而不是拿旧代码去读新结构。"""
     db_file = workdir / "future.db"
@@ -319,6 +491,7 @@ def test_legacy_is_stamped_as_baseline_not_latest(workdir):
     assert "bank_id" in _read_columns(db_file, "syncoperation")
     assert "aiprofile" in _read_tables(db_file)
     assert "bank_confirmed" in _read_columns(db_file, "aiprofile")
+    assert "persona_id" not in _read_columns(db_file, "aiprofile")
 
 
 def test_registry_covers_every_version():

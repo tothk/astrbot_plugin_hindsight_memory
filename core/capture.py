@@ -182,18 +182,17 @@ class MessageCapture:
         self._log = log
         self._ai_registry = ai_registry
 
-    async def _ensure_ai(self, event: AstrMessageEvent, persona_id: str):
+    async def _ensure_ai(self, event: AstrMessageEvent):
         """Resolve the AI profile; failures are reported like a save failure."""
         if self._ai_registry is None:
             return SimpleNamespace(
                 ai_id="",
                 platform_id="",
                 bot_id="",
-                persona_id=persona_id or "default",
                 bank_id="",
             )
         try:
-            return await self._ai_registry.ensure_for_event(event, persona_id)
+            return await self._ai_registry.ensure_for_event(event)
         except Exception as exc:
             self._log.error(f"解析 AI 记忆库失败: {exc}")
             await self._notify_failed(event)
@@ -224,7 +223,7 @@ class MessageCapture:
             )
             return
         persona_id = await persona_from_conversation(self._context, event)
-        profile = await self._ensure_ai(event, persona_id)
+        profile = await self._ensure_ai(event)
         if profile is None:
             return
         await self._recorder.save(
@@ -235,7 +234,7 @@ class MessageCapture:
                 sender_name=event.get_sender_name(),
                 text=message_str,
                 umo=event.unified_msg_origin,
-                persona_id=profile.persona_id,
+                persona_id=persona_id or "",
                 ai_id=profile.ai_id,
                 platform_id=profile.platform_id,
                 bot_id=profile.bot_id,
@@ -267,7 +266,7 @@ class MessageCapture:
             event.get_platform_id(),
         )
         persona_id = await persona_for_reply(self._context, event)
-        profile = await self._ensure_ai(event, persona_id)
+        profile = await self._ensure_ai(event)
         if profile is None:
             return
         await self._recorder.save(
@@ -279,7 +278,7 @@ class MessageCapture:
                 sender_name=bot_display_name(self._context, persona_id),
                 text=text,
                 umo=event.unified_msg_origin,
-                persona_id=profile.persona_id,
+                persona_id=persona_id or "",
                 ai_id=profile.ai_id,
                 platform_id=profile.platform_id,
                 bot_id=profile.bot_id,

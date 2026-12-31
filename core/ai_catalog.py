@@ -1,4 +1,4 @@
-"""Discover every robot/persona pair available for memory-bank settings."""
+"""Discover every robot account available for memory-bank settings."""
 
 from __future__ import annotations
 
@@ -12,22 +12,6 @@ _SUPPORTED_PLATFORMS = {"qq_official", "qq_official_webhook", "aiocqhttp"}
 
 def _text(value: object) -> str:
     return str(value or "").strip()
-
-
-def _persona_id(value: object) -> str:
-    if isinstance(value, Mapping):
-        return _text(value.get("name") or value.get("persona_id"))
-    return _text(getattr(value, "name", "") or getattr(value, "persona_id", ""))
-
-
-def _persona_ids(context: Any) -> list[str]:
-    """Return configured persona IDs, always including the built-in default."""
-    manager = getattr(context, "persona_manager", None)
-    stored = getattr(manager, "personas_v3", None) or ()
-    ids = {_persona_id(item) for item in stored}
-    ids.discard("")
-    ids.add("default")
-    return sorted(ids)
 
 
 def _platform_identity(inst: Any) -> tuple[str, str, dict]:
@@ -135,66 +119,46 @@ def _robot_accounts(context: Any, profiles: Sequence[Any]) -> list[dict[str, str
     ]
 
 
-def _candidate(
-    *,
-    platform_id: str,
-    platform_name: str,
-    bot_id: str,
-    persona_id: str,
-    account_hint: str,
-) -> dict[str, Any]:
-    scope = build_ai_scope(platform_id, platform_name, bot_id, persona_id)
-    return {
-        "ai_id": scope.ai_id,
-        "platform_id": scope.platform_id,
-        "platform_name": scope.platform_name,
-        "bot_id": scope.bot_id,
-        "account_hint": account_hint,
-        "persona_id": scope.persona_id,
-        "persona_name": scope.persona_id,
-    }
-
-
 def list_ai_candidates(context: Any, profiles: Sequence[Any]) -> list[dict[str, Any]]:
-    """Return every robot account and persona pair known to AstrBot.
+    """Return every robot account known to AstrBot.
 
     Args:
-        context: AstrBot plugin context providing platform and persona managers.
-        profiles: Existing AI profiles, used to keep observed accounts visible.
+        context: AstrBot plugin context providing the platform manager.
+        profiles: Existing robot profiles, used to keep observed accounts visible.
 
     Returns:
         Candidate dictionaries keyed by the same ``ai_id`` used by capture and
         recall. Missing profiles are intentionally included without bank data.
     """
-    personas = _persona_ids(context)
     candidates: dict[str, dict[str, Any]] = {}
     for robot in _robot_accounts(context, profiles):
-        for persona_id in personas:
-            candidate = _candidate(
-                platform_id=robot["platform_id"],
-                platform_name=robot["platform_name"],
-                bot_id=robot["bot_id"],
-                persona_id=persona_id,
-                account_hint=robot["account_hint"],
-            )
-            candidates[candidate["ai_id"]] = candidate
+        scope = build_ai_scope(
+            robot["platform_id"], robot["platform_name"], robot["bot_id"]
+        )
+        candidates[scope.ai_id] = {
+            "ai_id": scope.ai_id,
+            "platform_id": scope.platform_id,
+            "platform_name": scope.platform_name,
+            "bot_id": scope.bot_id,
+            "account_hint": robot["account_hint"],
+        }
 
     for profile in profiles:
-        if getattr(profile, "ai_id", "") in candidates:
+        ai_id = _text(getattr(profile, "ai_id", ""))
+        if not ai_id or ai_id in candidates:
             continue
-        candidate = _candidate(
-            platform_id=_text(getattr(profile, "platform_id", "")),
-            platform_name=_text(
+        # Keep the persisted robot ID authoritative if its platform fields
+        # cannot be rediscovered in the current AstrBot process.
+        candidates[ai_id] = {
+            "ai_id": ai_id,
+            "platform_id": _text(getattr(profile, "platform_id", "")),
+            "platform_name": _text(
                 getattr(profile, "platform_name", "")
                 or getattr(profile, "platform_id", "")
             ),
-            bot_id=_text(getattr(profile, "bot_id", "")),
-            persona_id=_text(getattr(profile, "persona_id", "")),
-            account_hint="",
-        )
-        # Keep the persisted AI ID authoritative even if identity fields changed.
-        candidate["ai_id"] = _text(getattr(profile, "ai_id", "")) or candidate["ai_id"]
-        candidates[candidate["ai_id"]] = candidate
+            "bot_id": _text(getattr(profile, "bot_id", "")),
+            "account_hint": "",
+        }
 
     return [
         candidates[key]
@@ -204,7 +168,6 @@ def list_ai_candidates(context: Any, profiles: Sequence[Any]) -> list[dict[str, 
                 candidates[ai_id]["platform_name"],
                 candidates[ai_id]["platform_id"],
                 candidates[ai_id]["bot_id"],
-                candidates[ai_id]["persona_id"],
             ),
         )
     ]

@@ -7,6 +7,33 @@ import secrets
 import time
 import uuid
 
+AI_NAMESPACE = uuid.uuid5(
+    uuid.NAMESPACE_URL,
+    "https://github.com/tothk/astrbot_plugin_hindsight_memory/ai",
+)
+
+
+def _clean_id(value: object) -> str:
+    return str(value or "").strip()
+
+
+def robot_ai_id(platform_id: object, bot_id: object) -> str:
+    """Derive the stable identity of one robot account.
+
+    Persona is intentionally not part of this identifier: switching persona
+    must keep the same memory bank.
+
+    Args:
+        platform_id: Unique AstrBot platform adapter instance ID.
+        bot_id: Robot account ID, or platform ID when the adapter lacks one.
+
+    Returns:
+        A deterministic UUIDv5 string.
+    """
+    platform = _clean_id(platform_id) or "unknown-platform"
+    bot = _clean_id(bot_id) or platform
+    return str(uuid.uuid5(AI_NAMESPACE, f"{platform}\x1f{bot}"))
+
 
 def new_uuid7() -> str:
     """Generate an RFC 9562 UUIDv7 string.

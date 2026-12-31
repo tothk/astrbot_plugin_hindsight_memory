@@ -52,14 +52,13 @@ class RawMessage(PBaseModel, table=True):
 
 
 class AIProfile(PBaseModel, table=True):
-    """一个机器人账号在当前人格下对应的记忆库。"""
+    """一个机器人账号对应的记忆库；人格不参与记忆归属。"""
 
     id: int | None = Field(default=None, primary_key=True)
     ai_id: str = Field(default="", index=True, unique=True)
     platform_id: str = Field(default="")
     platform_name: str = Field(default="")
     bot_id: str = Field(default="")
-    persona_id: str = Field(default="default")
     bank_id: str = Field(default="", index=True, unique=True)
     # 自动发现只会建档，不激活投递；用户在设置中确认或修改记忆库后才置为 True。
     bank_confirmed: bool = Field(default=False)

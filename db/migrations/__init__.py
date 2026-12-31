@@ -12,6 +12,7 @@
 - v2：批次归属落到 ``rawmessage.operation_id`` 上，见 :mod:`v1_to_v2`。
 - v3：记录 AI 身份与记忆库，新增 AI 记忆库映射表，见 :mod:`v2_to_v3`。
 - v4：AI 记忆库增加“已配置”状态，见 :mod:`v3_to_v4`。
+- v5：记忆归属从机器人+人格改为机器人账号，见 :mod:`v4_to_v5`。
 """
 
 from collections.abc import Callable
@@ -28,15 +29,17 @@ from .sql_utils import (
 from .v1_to_v2 import sql_v1_to_v2
 from .v2_to_v3 import sql_v2_to_v3
 from .v3_to_v4 import sql_v3_to_v4
+from .v4_to_v5 import sql_v4_to_v5
 
 # 当前代码期望的结构版本。加新版本时改这里，并在 MIGRATIONS 里补一步。
-CURRENT_VERSION = 4
+CURRENT_VERSION = 5
 
 # key = 目标版本。值是「把库从 key-1 带到 key」的那一步。
 MIGRATIONS: dict[int, Callable[[Connection], None]] = {
     2: sql_v1_to_v2,
     3: sql_v2_to_v3,
     4: sql_v3_to_v4,
+    5: sql_v4_to_v5,
 }
 
 # 版本化之前建的库（user_version 一直是 0）统一认作这个版本。

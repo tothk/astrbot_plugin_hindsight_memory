@@ -56,7 +56,7 @@ class MemoryConsole:
                 persona_id，再回退到空串。
             settings: 提供 ``config`` 与 ``update_from_form`` 的自定义配置管理器。
             reload_plugin: 保存设置后触发插件重载的异步回调，返回是否成功与错误。
-            ai_candidates: 返回所有机器人账号与人格候选的回调。
+            ai_candidates: 返回所有机器人账号候选的回调。
         """
         self._memory = memory
         self._store = store
@@ -86,8 +86,6 @@ class MemoryConsole:
             "platform_id": profile.platform_id,
             "platform_name": profile.platform_name or profile.platform_id,
             "bot_id": profile.bot_id,
-            "persona_id": profile.persona_id,
-            "persona_name": self._persona_name(profile.persona_id),
             "bank_id": profile.bank_id,
             "bank_confirmed": bool(getattr(profile, "bank_confirmed", False)),
         }
@@ -354,12 +352,10 @@ class MemoryConsole:
             "platform_name": profile.platform_name or profile.platform_id,
             "bot_id": profile.bot_id,
             "account_hint": "",
-            "persona_id": profile.persona_id,
-            "persona_name": profile.persona_id,
         }
 
     async def ai_catalog(self) -> list[dict]:
-        """Return every robot/persona pair enriched with its memory-bank state."""
+        """Return every robot account enriched with its memory-bank state."""
         profiles = await asyncio.to_thread(self._store.list_ai_profiles)
         candidates: list[dict] = []
         if callable(self._ai_candidates):
@@ -384,8 +380,6 @@ class MemoryConsole:
                 "platform_name", profile.platform_id
             )
             item["bot_id"] = profile.bot_id
-            item["persona_id"] = profile.persona_id
-            item["persona_name"] = profile.persona_id
             item["has_profile"] = True
             item["bank_id"] = profile.bank_id
             item["bank_confirmed"] = bool(getattr(profile, "bank_confirmed", False))
@@ -404,7 +398,7 @@ class MemoryConsole:
         """Register an AI identity and give it a UUIDv7 bank by default.
 
         Args:
-            payload: Robot/persona identity and optional custom ``bank_id``.
+            payload: Robot identity and optional custom ``bank_id``.
 
         Returns:
             The newly created AI profile and bank mapping.
@@ -418,7 +412,6 @@ class MemoryConsole:
             "platform_id",
             "platform_name",
             "bot_id",
-            "persona_id",
             "bank_id",
         }
         unknown = sorted(set(payload) - allowed)
@@ -443,7 +436,6 @@ class MemoryConsole:
             platform_id,
             text("platform_name"),
             bot_id,
-            text("persona_id"),
         )
         profile = await asyncio.to_thread(
             self._store.create_ai_profile,
@@ -451,7 +443,6 @@ class MemoryConsole:
             scope.platform_id,
             scope.platform_name,
             scope.bot_id,
-            scope.persona_id,
             text("bank_id"),
         )
         return self._profile_dict(profile)
