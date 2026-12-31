@@ -1,20 +1,20 @@
-"""把 AstrBot 注入的插件配置解析成强类型对象。
+"""把插件配置字典解析成强类型对象。
 
-AstrBot 依据 ``_conf_schema.json`` 生成的配置是 ``dict`` 子类，值可能缺失、
-类型也可能被手改成字符串（用户在面板里填错）。本模块是唯一读取这些键的地方，
-其它模块只拿解析好的对象，避免同一个键名散落在多处、改一处漏一处。
+自定义 ``config.json`` 与历史的 AstrBot 插件配置共用同一套键名，值可能缺失、
+类型也可能被手改成字符串（用户手工改 JSON 时填错）。本模块是唯一读取这些键
+的地方，其它模块只拿解析好的对象，避免同一个键名散落在多处、改一处漏一处。
 
 本模块不 import astrbot，便于在没有宿主的环境里测试。
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Mapping
 
-# 服务端必填的 bank 标识；插件目前只用这一个库。
+# 升级前共享记忆库的默认标识；新 AI 首次出现时会各自生成一个 UUIDv7 库。
 # 留空会拼出 ``/v1/default/banks//memories``，服务端一律 404，所以给个默认值。
 DEFAULT_BANK_ID = "01a1c652-f619-77c9-87ab-ad9d71a5c910"
 
-# 与 _conf_schema.json 的 default 保持一致：配置项缺失时按这里的值兜底。
+# 配置项缺失或非法时按这里的值兜底，与写入自定义配置文件的默认值一致。
 _DEFAULT_HOST = "localhost"
 _DEFAULT_PORT = 8888
 _DEFAULT_BATCH_CHARS = 5000
@@ -22,7 +22,7 @@ _DEFAULT_RECALL_QUANTITY = 10
 _DEFAULT_RECALL_TOKENS = 1500
 _DEFAULT_DAILY_TIME = "00:05"
 
-# 上限只做保护：面板里滑块已经限死范围，但仍可能被手工改 JSON 绕过。
+# 上限只做保护：表单会限制范围，但仍可能被手工改 JSON 或直接调接口绕过。
 _MAX_BATCH_CHARS = 50000
 _MAX_RECALL_QUANTITY = 30
 _MIN_RECALL_TOKENS = 200
@@ -96,10 +96,10 @@ class HindsightConfig:
 
     @classmethod
     def from_mapping(cls, config: Mapping | None) -> "HindsightConfig":
-        """从 AstrBot 的配置字典构造。
+        """从配置字典构造。
 
         Args:
-            config: 插件配置，通常是 ``dict`` 或 ``AstrBotConfig``；可为 None。
+            config: 自定义 ``config.json`` 或历史 AstrBot 插件配置的内容，可为 None。
 
         Returns:
             解析后的配置对象；任何一项缺失或非法都退回默认值。
@@ -138,3 +138,22 @@ class HindsightConfig:
             user_nickname=clean_nickname(data.get("user_nickname")),
             llm_nickname=clean_nickname(data.get("llm_nickname")),
         )
+
+    def to_mapping(self) -> dict:
+        """转回自定义 ``config.json`` 使用的规范字典。
+
+        Returns:
+            包含全部配置键的字典，键名与历史 AstrBot 插件配置一致。
+        """
+        return {
+            "hindsight_host": self.host,
+            "hindsight_port": self.port,
+            "hindsight_token": self.token,
+            "hindsight_bank_id": self.bank_id,
+            "sync_batch_chars": self.batch_chars,
+            "sync_daily_time": self.daily_time,
+            "recall_memory_quantity": self.recall_quantity,
+            "recall_max_tokens": self.recall_max_tokens,
+            "user_nickname": self.user_nickname,
+            "llm_nickname": self.llm_nickname,
+        }

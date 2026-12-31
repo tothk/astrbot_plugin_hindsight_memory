@@ -15,13 +15,18 @@ from astrbot_plugin_hindsight_memory.db.models.models import (
 from astrbot_plugin_hindsight_memory.hindsight.client import RetainResult
 
 
-def make_raw(*, text: str = "今天有点累", flushed: int = FLUSHED_PENDING) -> RawMessage:
+def make_raw(
+    *,
+    text: str = "今天有点累",
+    flushed: int = FLUSHED_PENDING,
+    persona_id: str = "",
+) -> RawMessage:
     """造一条可插入的记录。content_hash 必须唯一，否则会撞唯一索引。"""
     return RawMessage(
         record_date="2026-11-10",
         document_id=f"2026-11-10:{text}",  # 用 text 保证 document_id 与 hash 都不重复
         sender_id="10001",
-        persona_id="",
+        persona_id=persona_id,
         role="user",
         raw_message=text,
         message_sent_time="2026-11-10T10:30:00+08:00",
@@ -107,6 +112,64 @@ class TestCountByFlushed:
 
     def test_empty_database(self, sql) -> None:
         assert sql.count_by_flushed() == {}
+
+
+class TestConsoleQueries:
+    """控制台使用的统计、筛选与分页查询。"""
+
+    def test_counts_group_by_persona_and_status(self, sql) -> None:
+        sql.insert_raw(make_raw(text="鱼-待投递", persona_id="fish"))
+        sql.insert_raw(
+            make_raw(text="鱼-已完成", persona_id="fish", flushed=FLUSHED_DONE)
+        )
+        sql.insert_raw(make_raw(text="猫-待投递", persona_id="cat"))
+        sql.insert_raw(
+            make_raw(text="猫-已入队", persona_id="cat", flushed=FLUSHED_ENQUEUED)
+        )
+
+        grouped = {
+            (persona_id, status): count
+            for persona_id, status, count in sql.counts_by_persona_and_status()
+        }
+
+        assert grouped == {
+            ("fish", FLUSHED_PENDING): 1,
+            ("fish", FLUSHED_DONE): 1,
+            ("cat", FLUSHED_PENDING): 1,
+            ("cat", FLUSHED_ENQUEUED): 1,
+        }
+
+    def test_recent_messages_are_newest_first_and_filtered(self, sql) -> None:
+        for index, persona_id in enumerate(("fish", "cat", "fish", "cat")):
+            sql.insert_raw(
+                make_raw(
+                    text=f"记录-{index}",
+                    persona_id=persona_id,
+                    flushed=FLUSHED_DONE if index == 3 else FLUSHED_PENDING,
+                )
+            )
+
+        newest = sql.list_recent_messages(limit=2, offset=0)
+        only_cat = sql.list_recent_messages(persona_id="cat")
+        only_done = sql.list_recent_messages(status=FLUSHED_DONE)
+        empty_persona = sql.list_recent_messages(persona_id="")
+
+        assert [row.raw_message for row in newest] == ["记录-3", "记录-2"]
+        assert [row.raw_message for row in only_cat] == ["记录-3", "记录-1"]
+        assert [row.raw_message for row in only_done] == ["记录-3"]
+        assert empty_persona == []
+        assert sql.count_messages(persona_id="fish") == 2
+        assert sql.count_messages(persona_id="cat", status=FLUSHED_PENDING) == 1
+        assert sql.count_messages() == 4
+
+    def test_operation_counts_include_pending_and_failed(self, sql) -> None:
+        first = sql.insert_raw(make_raw(text="一批"))
+        second = sql.insert_raw(make_raw(text="两批"))
+        sql.mark_enqueued([first.id], operation_id="op-pending")
+        sql.mark_enqueued([second.id], operation_id="op-failed")
+        sql.resolve_operation("op-failed", status="failed", error="boom")
+
+        assert sql.count_operations_by_status() == {"pending": 1, "failed": 1}
 
 
 class TestEnqueueAndResolve:

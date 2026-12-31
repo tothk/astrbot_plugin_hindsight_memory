@@ -1,31 +1,26 @@
 from datetime import datetime
 from pathlib import Path
 
+from astrbot.api.agents import TextPart
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import Plain
 from astrbot.api.platform import MessageType
 from astrbot.api.provider import LLMResponse, ProviderRequest
 from astrbot.api.star import Context, Star
+from astrbot.api.util import get_astrbot_plugin_data_path
 
-try:
-    # AstrBot >= 4.30 exposes both of these in the plugin-facing namespaces.
-    from astrbot.api.agents import TextPart
-    from astrbot.api.util import get_astrbot_plugin_data_path
-except ImportError:
-    # AstrBot < 4.30: `astrbot.api.agents` does not exist yet, and the path
-    # helper only lives under `core.utils`. Same objects, private location.
-    from astrbot.core.agent.message import TextPart
-    from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
-
+from .config.config_manager import ConfigManager
 from .config.plugin_paths import PluginPaths
-from .db.models.sql_model_manager import SqlModelManager
+from .core.ai_catalog import list_ai_candidates
+from .core.ai_scope import AIScopeRegistry
 from .core.capture import MessageCapture, bot_display_name
+from .core.console import MemoryConsole
 from .core.memory_service import MemoryService, format_sync_result
 from .core.persona import persona_from_conversation
 from .core.recall import prune_previous_memories
-from .core.recorder import Recorder, build_raw_message, resolve_bot_id
-from .hindsight.plugin_config import HindsightConfig
-
+from .core.recorder import Recorder, build_raw_message
+from .core.web_console import ConsoleWebAPI
+from .db.models.sql_model_manager import SqlModelManager
 
 # 工具是**全局挂载**的：宿主在 tools 为 None 时直接遍历
 # ``get_full_tool_set()`` 把所有 active 工具挂上（见 astr_agent_tool_exec.py），
@@ -55,8 +50,6 @@ _MEMORY_TOOL_NAMES = ("proactive_recall", "proactive_retain")
 # 这里补回本插件自己需要的那一条，而不是复刻宿主整段提示：
 # 1. 只约束自己的两个工具，不替别的插件立规矩；
 # 2. 保留宿主的 <tool_use_instructions> 包裹，模型更容易按系统级约束处理；
-# 3. 4.29 的 full 模式本来就会注入 TOOL_CALL_PROMPT，两段并存只是措辞重复，
-#    不冲突，也不依赖任何 4.30 才有的 API。
 _TOOL_USE_HINT = (
     "<tool_use_instructions>\n"
     "When you call proactive_recall or proactive_retain: "
@@ -67,6 +60,16 @@ _TOOL_USE_HINT = (
 )
 
 
+async def _ensure_ai_profile(registry, event, log=None):
+    """Resolve the active AI profile; failures only log and skip memory."""
+    try:
+        return await registry.ensure_for_event(event)
+    except Exception as exc:
+        if log is not None:
+            log.error(f"解析当前 AI 记忆库失败: {exc}")
+        return None
+
+
 # 插件元数据由 metadata.yaml 提供。AstrBot 3.5.19+ 会自动识别继承 Star 的插件类，
 # 已废弃的 @register 装饰器不再使用，避免宿主未来移除它时插件无法加载。
 class HindsightMemory(Star):
@@ -75,28 +78,79 @@ class HindsightMemory(Star):
 
         Args:
             context: AstrBot 注入的上下文。
-            config: AstrBot 依据 _conf_schema.json 生成的插件配置。
-                开发期统一以它为唯一数据源；插件自己持有的 config.json
-                暂不使用（后续接 WebUI 时再恢复）。
+            config: AstrBot 按旧配置 schema 注入的兼容配置。仅用于让宿主正常
+                加载插件；实际设置一律来自插件自定义 config.json。
         """
         super().__init__(context)
 
-        # 面板里编辑的值最终落在这里；缺省时 Star 基类已给了空 dict。
-        self._config: dict = config or {}
-        # 解析成强类型对象：键名只在这一处出现，避免散落各处改漏。
-        self._hindsight = HindsightConfig.from_mapping(self._config)
         self.PLUGIN_DATA_PATH = Path(get_astrbot_plugin_data_path()) / self.name
         self._plugin_paths = PluginPaths(self.PLUGIN_DATA_PATH)
+        legacy_config = (
+            Path(get_astrbot_plugin_data_path()).parent
+            / "config"
+            / f"{self.name}_config.json"
+        )
+        self._config_manager = ConfigManager(
+            self._plugin_paths,
+            legacy_config_path=legacy_config,
+            log=self.logger,
+        )
+        self._hindsight = self._config_manager.config
         # self.logger 是 AstrBot 为本插件单独准备的 logger（面板里可单独调级别），
         # 比模块级的 astrbot 全局 logger 更适合记录运行期信息。
-        self._sql = SqlModelManager(self._plugin_paths, self.logger)
+        self._sql = SqlModelManager(
+            self._plugin_paths,
+            self.logger,
+            legacy_bank_id=self._hindsight.bank_id,
+        )
+        self._ai_registry = AIScopeRegistry(self._sql)
         # 先建记忆服务，再建 Recorder：Recorder 需要把「又存了一条」的事件
         # 报给它，攒够字数才能提前投递。两者之间只有这一条单向依赖。
         self._memory = MemoryService(self._hindsight, self._sql, self.logger)
+        self._console = MemoryConsole(
+            self._memory,
+            self._sql,
+            persona_name_resolver=self._resolve_persona_name,
+            settings=self._config_manager,
+            reload_plugin=self._reload_self,
+            ai_candidates=lambda profiles: list_ai_candidates(self.context, profiles),
+        )
+        ConsoleWebAPI(self._console, self.logger).register(self.context)
         self._recorder = Recorder(self._sql, self.logger, self._memory.note_saved)
         self._capture = MessageCapture(
-            self.context, self._recorder, self._notify_save_failed, self.logger
+            self.context,
+            self._recorder,
+            self._notify_save_failed,
+            self.logger,
+            ai_registry=self._ai_registry,
         )
+
+    def _resolve_persona_name(self, persona_id: str) -> str:
+        """解析控制台展示用的人格名。
+
+        Args:
+            persona_id: 数据库记录的人格标识。
+
+        Returns:
+            人格显示名；空人格返回空串，由控制台回退为「未识别」。
+        """
+        if not persona_id:
+            return ""
+        return bot_display_name(self.context, persona_id)
+
+    async def _reload_self(self) -> tuple[bool, str | None]:
+        """保存设置后在线重载本插件，让新配置立即生效。
+
+        Returns:
+            ``(是否重载成功, 错误信息)``；宿主没有 ``reload_star`` 时返回 False。
+        """
+        reload_star = getattr(self.context, "reload_star", None)
+        if reload_star is None:
+            return False, "当前 AstrBot 版本不支持在线重载插件"
+        try:
+            return await reload_star(self.name)
+        except Exception as exc:
+            return False, str(exc)
 
     async def initialize(self):
         """可选择实现异步的插件初始化方法，当实例化该插件类之后会自动调用该方法。"""
@@ -204,7 +258,16 @@ class HindsightMemory(Star):
         text = event.message_str
         if not text:
             return
-        memory = await self._memory.recall_for(text)
+        profile = await _ensure_ai_profile(
+            self._ai_registry,
+            event,
+            getattr(self, "logger", None),
+        )
+        if profile is None:
+            return
+        if not profile.bank_confirmed:
+            return
+        memory = await self._memory.recall_for(text, bank_id=profile.bank_id)
         if not memory:
             return
         # 挂在用户消息里而不是改 system_prompt：
@@ -251,7 +314,16 @@ class HindsightMemory(Star):
 
         # 复用自动召回的整条链路：它已经带了预算、类型过滤、超时与库不存在的
         # 兜底，返回的文本也已经是可读的「【相关记忆】…」格式。
-        memory = await self._memory.recall_for(query)
+        profile = await _ensure_ai_profile(
+            self._ai_registry,
+            event,
+            getattr(self, "logger", None),
+        )
+        if profile is None:
+            return "暂时无法读取这条记忆，请稍后再试。"
+        if not profile.bank_confirmed:
+            return "当前 AI 还没有在设置中配置记忆库，暂时无法检索记忆。"
+        memory = await self._memory.recall_for(query, bank_id=profile.bank_id)
         if not memory:
             return "没有找到相关的记忆。"
 
@@ -261,9 +333,7 @@ class HindsightMemory(Star):
         return memory
 
     @filter.llm_tool()
-    async def proactive_retain(
-        self, event: AstrMessageEvent, query: list[str]
-    ) -> str:
+    async def proactive_retain(self, event: AstrMessageEvent, query: list[str]) -> str:
         """把你自己说的话或判断写入长期记忆。
 
         这个工具记的是**你的第一人称内容**——你的承诺、结论、决定，不是用户
@@ -289,6 +359,13 @@ class HindsightMemory(Star):
         # 进库、要么整批失败，不会留下「前两行进去了、后三行没有」的半批，
         # 返回给模型的文案才能说准。
         persona_id = await persona_from_conversation(self.context, event)
+        profile = await _ensure_ai_profile(
+            self._ai_registry,
+            event,
+            getattr(self, "logger", None),
+        )
+        if profile is None:
+            return "写入失败，未能解析当前 AI 的记忆库。"
         # 走到这里的内容是模型自己的口吻（「我答应明天提醒你」这类），说的是它
         # 自己，不是用户。role 必须记成 llm：
         # 1. speaker_of() 按 role 选称呼，记成 user 会让**用户昵称**盖到 AI 的话
@@ -298,18 +375,21 @@ class HindsightMemory(Star):
         # 昵称这里存的是**来源值**（人格名），配置里的 llm_nickname 交给渲染层
         # 覆盖（见 sync.speaker_of）：在记录阶段就把配置烤进库，第二层「库里
         # 的昵称」就永远用不上，改配置也改不动历史记录。
-        bot_id = resolve_bot_id(event.message_obj.self_id, event.get_platform_id())
         bot_name = bot_display_name(self.context, persona_id)
         # 同一个 now：这批内容是同一次调用的产物，时间戳与 document_id 都该一致。
         now = datetime.now()
         rows = [
             build_raw_message(
                 role="llm",
-                sender_id=bot_id,
+                sender_id=profile.bot_id,
                 sender_name=bot_name,
                 text=line,
                 umo=event.unified_msg_origin,
                 persona_id=persona_id or "",
+                ai_id=profile.ai_id,
+                platform_id=profile.platform_id,
+                bot_id=profile.bot_id,
+                bank_id=profile.bank_id,
                 now=now,
             )
             for line in lines
@@ -331,6 +411,12 @@ class HindsightMemory(Star):
             return "这些内容和已有记录重复，没有新的记忆需要写入。"
 
         saved = len(result.rows)
+
+        if not profile.bank_confirmed:
+            return (
+                f"已先将 {saved} 条内容记录到本地。"
+                "当前 AI 还没有在设置中配置记忆库，配置后会自动投递。"
+            )
 
         # 只投递刚写进去的这几行，不是库里所有积压，也不触发对账——
         # 模型说「我记住了」，就应该只对这几句负责。
@@ -356,4 +442,3 @@ class HindsightMemory(Star):
                 f"另外 {result.duplicates} 条与已有记录重复，未重复写入。"
             )
         return f"已将 {outcome.flushed} 条对话写入长期记忆。"
-

@@ -4,19 +4,21 @@
 版本号存在 SQLite 的 ``PRAGMA user_version`` 里，不占表、不依赖任何表结构。
 
 为什么不用 Alembic：它面向多分支、可回滚、多人协作的场景，代价是一整套
-``versions/`` 目录和配置文件，还会给插件添一个运行时依赖。这里两张表、
+``versions/`` 目录和配置文件，还会给插件添一个运行时依赖。这里少量表、
 单人开发、只往前升级，``user_version`` 加一个 dict 就是它的完整替代。
 
 版本历史：
 - v1：初始结构（rawmessage + syncoperation，批次归属用 id 区间表示）。
 - v2：批次归属落到 ``rawmessage.operation_id`` 上，见 :mod:`v1_to_v2`。
+- v3：记录机器人 AI 身份与记忆库，直接创建最终 AI 记忆库表，见 :mod:`v2_to_v3`。
 """
 
-from typing import Callable
+from collections.abc import Callable
 
 from sqlalchemy import Engine
 from sqlalchemy.engine import Connection
 
+from .backup import backup_database_before_migration
 from .sql_utils import (
     columns_of,
     get_user_version,
@@ -24,13 +26,15 @@ from .sql_utils import (
     table_exists,
 )
 from .v1_to_v2 import sql_v1_to_v2
+from .v2_to_v3 import sql_v2_to_v3
 
 # 当前代码期望的结构版本。加新版本时改这里，并在 MIGRATIONS 里补一步。
-CURRENT_VERSION = 2
+CURRENT_VERSION = 3
 
 # key = 目标版本。值是「把库从 key-1 带到 key」的那一步。
 MIGRATIONS: dict[int, Callable[[Connection], None]] = {
     2: sql_v1_to_v2,
+    3: sql_v2_to_v3,
 }
 
 # 版本化之前建的库（user_version 一直是 0）统一认作这个版本。
@@ -87,6 +91,9 @@ def _detect_baseline(conn: Connection, log=None) -> int:
 def run_migrations(engine: Engine, log=None) -> int:
     """把数据库升到 ``CURRENT_VERSION``。
 
+    需要升级时先用 SQLite backup API 备份当前数据库，并写入 SHA3-256
+    校验文件；备份失败则中止升级。
+
     Args:
         engine: 指向本插件 sqlite 文件的引擎。
         log: 可选的日志对象（提供 info/warning），记录每一步的进展。
@@ -107,6 +114,8 @@ def run_migrations(engine: Engine, log=None) -> int:
             f"数据库结构版本 v{version} 高于插件支持的 v{CURRENT_VERSION}，"
             "可能是插件被降级了。请升级插件，或从备份恢复数据库。"
         )
+    if version < CURRENT_VERSION:
+        backup_database_before_migration(engine, version, log)
 
     with engine.connect() as conn:
         while version < CURRENT_VERSION:

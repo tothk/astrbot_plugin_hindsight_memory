@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>记忆控制台</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="hero">
+        <div class="hero-main">
+          <div class="hero-icon">
+            <img src="./logo.png" alt="" />
+          </div>
+          <div>
+            <h1 id="hero-title">记忆储存控制台</h1>
+            <p class="hero-subtitle" id="hero-subtitle"></p>
+          </div>
+        </div>
+        <div class="hero-actions">
+          <div class="context-picker">
+            <select id="ai-context"></select>
+          </div>
+          <button class="btn btn-ghost" id="settings-btn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.67.7 1.18 1.38 1.25H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"
+              />
+            </svg>
+            <span id="settings-btn-label">设置</span>
+          </button>
+          <button class="btn btn-ghost" id="refresh-btn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
+            </svg>
+            <span id="refresh-label">刷新</span>
+          </button>
+          <button class="btn btn-primary" id="sync-btn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16" />
+            </svg>
+            <span id="sync-label">立即同步</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="notice" id="notice" role="status" hidden>
+        <span id="notice-text"></span>
+        <button id="notice-close" type="button" aria-label="Close">×</button>
+      </div>
+
+      <section class="legacy-banner" id="legacy-banner" role="status" hidden>
+        <div class="legacy-banner-copy">
+          <strong id="legacy-banner-title"></strong>
+          <p id="legacy-banner-text"></p>
+        </div>
+        <div class="legacy-banner-actions">
+          <button class="btn btn-small" id="legacy-banner-settings" type="button">
+            <span id="legacy-banner-settings-label"></span>
+          </button>
+          <button class="btn btn-small btn-ghost" id="legacy-banner-dismiss" type="button">
+            <span id="legacy-banner-dismiss-label"></span>
+          </button>
+        </div>
+      </section>
+
+      <section class="stats-grid">
+        <article class="card health-card">
+          <div class="card-head">
+            <h2 id="health-title"></h2>
+            <span class="pill" id="health-pill">—</span>
+          </div>
+          <p class="metric-copy" id="health-summary">—</p>
+          <div class="inline-actions">
+            <button class="btn btn-small" id="health-btn" type="button">
+              <span id="health-label"></span>
+            </button>
+            <span class="hint" id="health-latency"></span>
+          </div>
+        </article>
+
+        <article class="card bank-card">
+          <div class="card-head">
+            <h2 id="bank-title"></h2>
+            <span class="pill pill-neutral" id="token-state">—</span>
+          </div>
+          <code class="bank-id" id="bank-id">—</code>
+          <dl class="setting-list">
+            <div>
+              <dt id="batch-label"></dt>
+              <dd id="batch-chars">—</dd>
+            </div>
+            <div>
+              <dt id="recall-label"></dt>
+              <dd id="recall-quantity">—</dd>
+            </div>
+            <div>
+              <dt id="tokens-label"></dt>
+              <dd id="recall-tokens">—</dd>
+            </div>
+            <div>
+              <dt id="daily-label"></dt>
+              <dd id="daily-time">—</dd>
+            </div>
+          </dl>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h2 id="records-title"></h2>
+          </div>
+          <p class="metric" id="records-total">—</p>
+          <div class="status-breakdown">
+            <span class="status-chip status-pending">
+              <i></i><span id="records-pending-label"></span>
+              <b id="records-pending">—</b>
+            </span>
+            <span class="status-chip status-enqueued">
+              <i></i><span id="records-enqueued-label"></span>
+              <b id="records-enqueued">—</b>
+            </span>
+            <span class="status-chip status-done">
+              <i></i><span id="records-done-label"></span>
+              <b id="records-done">—</b>
+            </span>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h2 id="operations-title"></h2>
+          </div>
+          <p class="metric" id="operations-pending">—</p>
+          <p class="metric-copy" id="operations-copy"></p>
+          <p class="hint" id="operations-hint"></p>
+        </article>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 id="ai-banks-title"></h2>
+            <p class="panel-subtitle" id="ai-banks-subtitle"></p>
+          </div>
+          <span class="pill pill-neutral" id="ai-banks-count">—</span>
+        </div>
+        <div class="ai-banks-grid" id="ai-banks-list"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head records-head">
+          <div>
+            <h2 id="recent-title"></h2>
+            <p class="panel-subtitle" id="recent-subtitle"></p>
+          </div>
+          <div class="filters">
+            <label class="filter">
+              <span id="filter-ai-label"></span>
+              <select id="filter-ai"></select>
+            </label>
+            <label class="filter">
+              <span id="filter-status-label"></span>
+              <select id="filter-status"></select>
+            </label>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th id="col-time"></th>
+                <th id="col-ai"></th>
+                <th id="col-role"></th>
+                <th id="col-speaker"></th>
+                <th id="col-content"></th>
+                <th id="col-status"></th>
+              </tr>
+            </thead>
+            <tbody id="records-body"></tbody>
+          </table>
+        </div>
+
+        <div class="pagination">
+          <span class="pages-summary" id="pagination-summary">—</span>
+          <div class="page-buttons">
+            <button class="btn btn-small" id="prev-btn" type="button"></button>
+            <button class="btn btn-small" id="next-btn" type="button"></button>
+          </div>
+        </div>
+      </section>
+
+      <footer class="page-footer">
+        <span id="generated-at"></span>
+      </footer>
+    </div>
+
+    <div class="modal-backdrop" id="settings-modal" hidden>
+      <section
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-title"
+      >
+        <header class="modal-head">
+          <div>
+            <h2 id="settings-title">设置</h2>
+            <p class="modal-subtitle" id="settings-subtitle"></p>
+          </div>
+          <button class="modal-close" id="settings-close" type="button">×</button>
+        </header>
+
+        <div class="modal-tabs" role="tablist" aria-label="Settings sections">
+          <button
+            class="modal-tab"
+            id="settings-tab-ai"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="ai-settings-form"
+          >
+            <span id="settings-tab-ai-label"></span>
+          </button>
+          <button
+            class="modal-tab"
+            id="settings-tab-global"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="settings-form"
+          >
+            <span id="settings-tab-global-label"></span>
+          </button>
+        </div>
+
+        <form
+          class="modal-form"
+          id="ai-settings-form"
+          role="tabpanel"
+          aria-labelledby="settings-tab-ai"
+          novalidate
+        >
+          <div class="settings-body">
+            <p class="form-error" id="ai-settings-error" role="alert" hidden></p>
+
+            <section class="settings-section">
+              <h3 id="ai-settings-section-title"></h3>
+              <dl class="ai-settings-summary" id="ai-settings-summary"></dl>
+            </section>
+
+            <section class="settings-section">
+              <div class="field field-wide">
+                <label class="field-head" for="ai-settings-bank">
+                  <span id="ai-settings-bank-label"></span>
+                  <span class="field-note" id="ai-settings-status"></span>
+                </label>
+                <div class="bank-input-row">
+                  <input
+                    id="ai-settings-bank"
+                    name="bank_id"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button class="btn" id="ai-generate-bank" type="button">
+                    <span id="ai-generate-bank-label"></span>
+                  </button>
+                </div>
+              </div>
+              <div class="inline-actions">
+                <button class="btn btn-small" id="ai-use-legacy" type="button">
+                  <span id="ai-use-legacy-label"></span>
+                </button>
+              </div>
+              <p class="hint" id="ai-settings-pending"></p>
+            </section>
+          </div>
+
+          <footer class="modal-foot">
+            <span class="modal-note" id="ai-settings-note"></span>
+            <div class="modal-actions">
+              <button class="btn btn-ghost" id="ai-settings-cancel" type="button">
+                <span id="ai-settings-cancel-label"></span>
+              </button>
+              <button class="btn btn-primary" id="ai-settings-save" type="submit">
+                <span id="ai-settings-save-label"></span>
+              </button>
+            </div>
+          </footer>
+        </form>
+
+        <form
+          class="modal-form"
+          id="settings-form"
+          role="tabpanel"
+          aria-labelledby="settings-tab-global"
+          novalidate
+          hidden
+        >
+          <div class="settings-body">
+            <p class="form-error" id="settings-error" role="alert" hidden></p>
+
+            <section class="settings-section">
+              <h3 id="settings-connection-title"></h3>
+              <div class="form-grid">
+                <label class="field">
+                  <span id="settings-host-label"></span>
+                  <input
+                    id="settings-host"
+                    name="hindsight_host"
+                    type="text"
+                    autocomplete="off"
+                    required
+                  />
+                </label>
+                <label class="field">
+                  <span id="settings-port-label"></span>
+                  <input
+                    id="settings-port"
+                    name="hindsight_port"
+                    type="number"
+                    min="1"
+                    max="65535"
+                    step="1"
+                    required
+                  />
+                </label>
+                <label class="field field-wide">
+                  <span class="field-head">
+                    <span id="settings-bank-label"></span>
+                    <span class="field-note" id="settings-bank-note"></span>
+                  </span>
+                  <input
+                    id="settings-bank"
+                    name="hindsight_bank_id"
+                    type="text"
+                    autocomplete="off"
+                    required
+                  />
+                </label>
+                <label class="field field-wide">
+                  <span class="field-head">
+                    <span id="settings-token-label"></span>
+                    <span class="field-note" id="settings-token-state"></span>
+                  </span>
+                  <input
+                    id="settings-token"
+                    name="hindsight_token"
+                    type="password"
+                    autocomplete="new-password"
+                  />
+                </label>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h3 id="settings-sync-title"></h3>
+              <div class="form-grid">
+                <label class="field">
+                  <span id="settings-batch-label"></span>
+                  <input
+                    id="settings-batch"
+                    name="sync_batch_chars"
+                    type="number"
+                    min="500"
+                    max="50000"
+                    step="500"
+                    required
+                  />
+                </label>
+                <label class="field">
+                  <span id="settings-daily-label"></span>
+                  <input
+                    id="settings-daily"
+                    name="sync_daily_time"
+                    type="time"
+                    required
+                  />
+                </label>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h3 id="settings-recall-title"></h3>
+              <div class="form-grid">
+                <label class="field">
+                  <span id="settings-recall-quantity-label"></span>
+                  <input
+                    id="settings-recall-quantity"
+                    name="recall_memory_quantity"
+                    type="number"
+                    min="1"
+                    max="30"
+                    step="1"
+                    required
+                  />
+                </label>
+                <label class="field">
+                  <span id="settings-recall-tokens-label"></span>
+                  <input
+                    id="settings-recall-tokens"
+                    name="recall_max_tokens"
+                    type="number"
+                    min="200"
+                    max="4000"
+                    step="100"
+                    required
+                  />
+                </label>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h3 id="settings-identity-title"></h3>
+              <div class="form-grid">
+                <label class="field">
+                  <span id="settings-user-label"></span>
+                  <input id="settings-user" name="user_nickname" type="text" />
+                </label>
+                <label class="field">
+                  <span id="settings-ai-label"></span>
+                  <input id="settings-ai" name="llm_nickname" type="text" />
+                </label>
+              </div>
+            </section>
+          </div>
+
+          <footer class="modal-foot">
+            <span class="modal-note" id="settings-note"></span>
+            <div class="modal-actions">
+              <button class="btn btn-ghost" id="settings-cancel" type="button">
+                <span id="settings-cancel-label"></span>
+              </button>
+              <button class="btn btn-primary" id="settings-save" type="submit">
+                <span id="settings-save-label"></span>
+              </button>
+            </div>
+          </footer>
+        </form>
+      </section>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

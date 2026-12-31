@@ -5,8 +5,9 @@ Recorder 落库。它刻意不自己创建任何依赖，全部由 main.py 注�
 以便 main.py 只保留组装与转发的职责。
 """
 
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
-from typing import Awaitable, Callable, Sequence
+from types import SimpleNamespace
 
 from astrbot.api.event import AstrMessageEvent
 from astrbot.api.platform import MessageType
@@ -163,6 +164,7 @@ class MessageCapture:
         recorder: Recorder,
         notify_failed: NotifyFunc,
         log: Logger,
+        ai_registry=None,
     ) -> None:
         """初始化。
 
@@ -172,11 +174,29 @@ class MessageCapture:
             notify_failed: 写入失败时的异步回调，接收触发本次记录的事件，
                 由 main.py 提供，用于把提示发回给用户。
             log: 日志对象，通常是插件专属 logger。
+            ai_registry: 解析并登记机器人+人格记忆库的服务。
         """
         self._context = context
         self._recorder = recorder
         self._notify_failed = notify_failed
         self._log = log
+        self._ai_registry = ai_registry
+
+    async def _ensure_ai(self, event: AstrMessageEvent):
+        """Resolve the AI profile; failures are reported like a save failure."""
+        if self._ai_registry is None:
+            return SimpleNamespace(
+                ai_id="",
+                platform_id="",
+                bot_id="",
+                bank_id="",
+            )
+        try:
+            return await self._ai_registry.ensure_for_event(event)
+        except Exception as exc:
+            self._log.error(f"解析 AI 记忆库失败: {exc}")
+            await self._notify_failed(event)
+            return None
 
     async def capture_user(self, event: AstrMessageEvent) -> None:
         """记录用户发送的消息；不满足记录条件时静默返回。
@@ -203,6 +223,9 @@ class MessageCapture:
             )
             return
         persona_id = await persona_from_conversation(self._context, event)
+        profile = await self._ensure_ai(event)
+        if profile is None:
+            return
         await self._recorder.save(
             build_raw_message(
                 role="user",
@@ -212,6 +235,10 @@ class MessageCapture:
                 text=message_str,
                 umo=event.unified_msg_origin,
                 persona_id=persona_id or "",
+                ai_id=profile.ai_id,
+                platform_id=profile.platform_id,
+                bot_id=profile.bot_id,
+                bank_id=profile.bank_id,
                 now=datetime.now(),
             ),
             lambda: self._notify_failed(event),
@@ -232,15 +259,16 @@ class MessageCapture:
             text=text,
             is_private=event.get_message_type() == MessageType.FRIEND_MESSAGE,
         ):
-            self._log.debug(
-                f"跳过回复记录 role={resp.role} len={len(text)}"
-            )
+            self._log.debug(f"跳过回复记录 role={resp.role} len={len(text)}")
             return
         bot_id = resolve_bot_id(
             event.message_obj.self_id,
             event.get_platform_id(),
         )
         persona_id = await persona_for_reply(self._context, event)
+        profile = await self._ensure_ai(event)
+        if profile is None:
+            return
         await self._recorder.save(
             build_raw_message(
                 role="llm",
@@ -251,6 +279,10 @@ class MessageCapture:
                 text=text,
                 umo=event.unified_msg_origin,
                 persona_id=persona_id or "",
+                ai_id=profile.ai_id,
+                platform_id=profile.platform_id,
+                bot_id=profile.bot_id,
+                bank_id=profile.bank_id,
                 now=datetime.now(),
             ),
             lambda: self._notify_failed(event),

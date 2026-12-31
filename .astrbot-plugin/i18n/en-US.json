@@ -1,0 +1,191 @@
+{
+  "views": {
+    "memory-console": {
+      "title": "Memory Console",
+      "description": "Inspect Hindsight connectivity, robot memory usage, and sync status.",
+      "heading": "Memory Console",
+      "subtitle": "Review local conversations, per-robot memory volume, and Hindsight sync state.",
+      "refresh": "Refresh",
+      "refreshing": "Refreshing…",
+      "sync": "Sync now",
+      "syncing": "Syncing…",
+      "health": {
+        "title": "Hindsight connection",
+        "unknown": "Not checked",
+        "ok": "Healthy",
+        "error": "Unreachable",
+        "loading": "Checking",
+        "test": "Test connection",
+        "testing": "Testing…",
+        "summary_ok": "Memory service is responding normally",
+        "summary_error": "Memory service is unreachable; check the address and network",
+        "latency": "{ms} ms latency"
+      },
+      "bank": {
+        "title": "Legacy shared bank",
+        "token_on": "Token configured",
+        "token_off": "No token",
+        "batch": "Batch char limit",
+        "recall_quantity": "Recall item cap",
+        "recall_tokens": "Recall token budget",
+        "daily": "Daily catch-up"
+      },
+      "records": {
+        "title": "Local records",
+        "unit": "conversations",
+        "pending": "Pending",
+        "enqueued": "Enqueued",
+        "done": "Confirmed"
+      },
+      "operations": {
+        "title": "In-flight sync batches",
+        "pending_label": "Batches awaiting confirmation",
+        "copy": "{pending} pending · {failed} failed awaiting retry",
+        "hint": "Queued batches are confirmed by periodic reconciliation; failures are retried automatically first."
+      },
+      "platform": {
+        "qq_official": "QQ Official",
+        "qq_official_webhook": "QQ Official (Webhook)",
+        "aiocqhttp": "OneBot v11"
+      },
+      "context": {
+        "label": "Robot",
+        "placeholder": "No robots available"
+      },
+      "ai_banks": {
+        "title": "Robot memory banks",
+        "subtitle": "Each robot account uses its own bank. Persona changes only affect the conversation, not memory ownership. Unconfigured robots keep recording locally and are submitted only after configuration.",
+        "count": "{count} robots",
+        "empty": "No robot memory banks yet. Send a message to a bot to create one, or choose a robot above and configure it in settings.",
+        "records_unit": "records",
+        "configured": "Configured",
+        "unconfigured": "Needs configuration",
+        "not_configured": "Not enabled",
+        "settings_button": "Settings",
+        "legacy_title": "Legacy shared bank",
+        "legacy_unassigned": "Not assigned to any AI",
+        "legacy_assigned": "Used by {name}",
+        "legacy_badge": "Legacy",
+        "legacy_configure": "Configure"
+      },
+      "legacy": {
+        "title": "Legacy shared bank detected",
+        "body": "The legacy shared bank still holds {count} records. Choose it for the matching robot in settings, or select a new bank. The legacy bank will be kept.",
+        "action": "Open settings",
+        "dismiss": "Dismiss"
+      },
+      "recent": {
+        "title": "Recent records",
+        "subtitle": "The newest raw conversations; long messages are truncated.",
+        "filter_ai": "Robot",
+        "filter_status": "Delivery status",
+        "all_ais": "All robots",
+        "legacy_records": "Legacy shared records",
+        "all_status": "All statuses",
+        "status_pending": "Pending",
+        "status_enqueued": "Enqueued",
+        "status_done": "Confirmed"
+      },
+      "table": {
+        "time": "Time",
+        "ai": "Robot",
+        "role": "Role",
+        "speaker": "Speaker",
+        "content": "Content",
+        "status": "Status",
+        "role_user": "User",
+        "role_llm": "AI"
+      },
+      "pagination": {
+        "summary": "Page {page} / {pages} · {total} records",
+        "prev": "Previous",
+        "next": "Next",
+        "loading": "Loading…",
+        "empty": "No records match the current filters."
+      },
+      "generated": "Data generated at {time}",
+      "notice": {
+        "sync_success": "Submitted {flushed}/{messages} records in {batches} batches and {documents} documents.",
+        "sync_no_pending": "Nothing pending; all local records are synced.",
+        "sync_failure": "Sync failed: {error}",
+        "load_failed": "Failed to load console data. Please try again.",
+        "health_failed": "Connection test failed. Please try again.",
+        "close": "Dismiss notice"
+      },
+      "settings": {
+        "button": "Settings",
+        "title": "Plugin settings",
+        "subtitle": "Settings are stored in the plugin's custom config.json and the plugin reloads automatically after saving.",
+        "loading": "Loading settings…",
+        "saving": "Saving…",
+        "close": "Close settings",
+        "cancel": "Cancel",
+        "save": "Save settings",
+        "note": "Stored in the plugin's own config file; saved tokens are never displayed.",
+        "load_failed": "Failed to load settings. Please try again.",
+        "saved_reloaded": "Settings saved and the plugin was reloaded.",
+        "saved_reload_required": "Settings saved. Reload the plugin manually to apply them.",
+        "saved_reload_failed": "Settings saved, but automatic reload failed: {error}",
+        "save_failed": "Failed to save settings: {error}",
+        "sections": {
+          "connection": "Hindsight connection",
+          "sync": "Sync settings",
+          "recall": "Recall settings",
+          "identity": "Memory display names"
+        },
+        "fields": {
+          "host": "Service address",
+          "port": "Port",
+          "bank": "Legacy shared bank ID",
+          "bank_note": "Used only by legacy shared records. Configure each robot's bank in the Robot memory bank tab.",
+          "token": "Auth token (optional)",
+          "token_configured": "Configured",
+          "token_missing": "Not configured",
+          "token_placeholder_keep": "Leave blank to keep the current token",
+          "token_placeholder_set": "Entering a value replaces the current token",
+          "batch": "Batch character limit (500–50000)",
+          "daily": "Daily catch-up time",
+          "recall_quantity": "Recall item cap (1–30)",
+          "recall_tokens": "Recall token budget (200–4000)",
+          "user": "User display name (optional)",
+          "ai": "AI display name (optional)"
+        }
+      },
+      "ai_settings": {
+        "tab": "Robot memory bank",
+        "global_tab": "Global settings",
+        "title": "Robot memory settings",
+        "subtitle": "Configure a memory bank for the selected robot account. Persona changes do not change memory ownership.",
+        "identity_title": "Selected robot",
+        "name": "Robot name",
+        "platform": "Platform",
+        "status": "Status",
+        "status_configured": "Configured",
+        "status_unconfigured": "Needs configuration",
+        "status_missing": "Not enabled",
+        "bank_label": "Memory bank ID",
+        "bank_placeholder_keep": "Current memory bank ID",
+        "bank_placeholder_new": "Leave blank to generate a UUIDv7",
+        "generate_bank": "Generate",
+        "use_legacy": "Use legacy shared bank",
+        "note": "Saving enables this robot's bank and immediately attempts to submit local backlog. Already submitted history is not migrated.",
+        "pending_create": "Saving creates this robot's memory profile before its first message arrives.",
+        "pending_unconfigured": "Local pending records: {pending}. They will be submitted after saving.",
+        "pending_unconfigured_none": "This robot is recording locally and is not submitting to Hindsight yet.",
+        "pending_configured": "Local pending records: {pending}. Saving will trigger a sync.",
+        "pending_configured_none": "This robot is configured. Saving will trigger a sync.",
+        "save_create": "Create and enable",
+        "save_confirm": "Confirm and enable",
+        "save_update": "Save changes",
+        "saving": "Saving…",
+        "created": "Robot memory bank created and enabled: {bank}",
+        "updated": "Robot memory bank settings saved and enabled: {bank}",
+        "empty": "No robots are available. Configure a platform in AstrBot first.",
+        "no_selection": "Select a robot first.",
+        "bank_required": "Memory bank ID is required.",
+        "save_failed": "Failed to save AI memory bank: {error}",
+        "cancel": "Close"
+      }
+    }
+  }
+}
