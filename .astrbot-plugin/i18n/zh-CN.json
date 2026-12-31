@@ -23,6 +23,7 @@
       },
       "bank": {
         "title": "旧共享记忆库",
+        "inherited_title": "同步与召回设置",
         "token_on": "Token 已配置",
         "token_off": "未配置 Token",
         "batch": "单批字符上限",
@@ -64,7 +65,6 @@
         "settings_button": "设置",
         "legacy_title": "旧共享记忆库",
         "legacy_unassigned": "未归属任何 AI",
-        "legacy_assigned": "已由 {name} 使用",
         "legacy_badge": "旧共享",
         "legacy_configure": "去配置"
       },

@@ -833,6 +833,7 @@ class SqlModelManager:
         self,
         *,
         ai_id: str | None = None,
+        bank_id: str | None = None,
         persona_id: str | None = None,
         status: int | None = None,
     ) -> int:
@@ -840,6 +841,7 @@ class SqlModelManager:
 
         Args:
             ai_id: 仅统计该 AI；None 表示不筛选，空串表示旧记录。
+            bank_id: 仅统计该记忆库；None 表示不筛选。
             persona_id: 仅统计该人格；None 表示不筛选。
             status: 仅统计该投递状态；None 表示不筛选。
 
@@ -849,6 +851,8 @@ class SqlModelManager:
         statement = select(func.count()).select_from(RawMessage)
         if ai_id is not None:
             statement = statement.where(RawMessage.ai_id == ai_id)
+        if bank_id is not None:
+            statement = statement.where(RawMessage.bank_id == bank_id)
         if persona_id is not None:
             statement = statement.where(RawMessage.persona_id == persona_id)
         if status is not None:
@@ -862,6 +866,7 @@ class SqlModelManager:
         limit: int = 20,
         offset: int = 0,
         ai_id: str | None = None,
+        bank_id: str | None = None,
         persona_id: str | None = None,
         status: int | None = None,
     ) -> list[RawMessage]:
@@ -871,6 +876,7 @@ class SqlModelManager:
             limit: 本次最多读取多少条。
             offset: 跳过多少条，用于分页。
             ai_id: 仅读取该 AI；None 表示不筛选，空串表示旧记录。
+            bank_id: 仅读取该记忆库；None 表示不筛选。
             persona_id: 仅读取该人格；None 表示不筛选。
             status: 仅读取该投递状态；None 表示不筛选。
 
@@ -880,6 +886,8 @@ class SqlModelManager:
         statement = select(RawMessage)
         if ai_id is not None:
             statement = statement.where(RawMessage.ai_id == ai_id)
+        if bank_id is not None:
+            statement = statement.where(RawMessage.bank_id == bank_id)
         if persona_id is not None:
             statement = statement.where(RawMessage.persona_id == persona_id)
         if status is not None:

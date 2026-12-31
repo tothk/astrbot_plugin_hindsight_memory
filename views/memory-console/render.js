@@ -5,6 +5,7 @@ import {
   contextOptionLabel,
   fmt,
   formatTime,
+  legacyAssigned,
   makeElement,
   platformShort,
   populateAiContextSelect,
@@ -126,6 +127,14 @@ function renderOverview() {
   const totals = data.totals || {};
   const operations = data.operations || {};
 
+  const inheritedLegacy = legacyAssigned();
+  setText(
+    "bank-title",
+    inheritedLegacy
+      ? t("bank.inherited_title", "Sync and recall settings")
+      : t("bank.title", "Legacy shared bank"),
+  );
+  $("bank-id").hidden = inheritedLegacy;
   setText("bank-id", server.legacy_bank_id || "—");
   $("bank-id").title = server.legacy_bank_id || "";
   setText(
@@ -225,12 +234,8 @@ function renderAiBankCard(profile) {
   return card;
 }
 
-function renderLegacyCard(legacy, server, profiles) {
+function renderLegacyCard(legacy, server) {
   const bankId = legacy.bank_id || server.legacy_bank_id || "";
-  const assigned = profiles.find((profile) => profile.bank_id === bankId);
-  const assignedItem = assigned
-    ? catalogItem(assigned.ai_id) || profileAsCatalogItem(assigned)
-    : null;
   const card = makeElement("article", "persona-card legacy-card");
   const top = makeElement("div", "persona-top");
   const avatar = makeElement("span", "persona-avatar", "旧");
@@ -240,13 +245,7 @@ function renderLegacyCard(legacy, server, profiles) {
     makeElement(
       "p",
       "persona-id",
-      assignedItem
-        ? fmt(
-            "ai_banks.legacy_assigned",
-            { name: `${robotName(assignedItem)} · ${platformShort(assignedItem)}` },
-            "Used by {name}",
-          )
-        : t("ai_banks.legacy_unassigned", "Not assigned to any AI"),
+      t("ai_banks.legacy_unassigned", "Not assigned to any AI"),
     ),
   );
   const status = makeElement(
@@ -268,15 +267,10 @@ function renderLegacyCard(legacy, server, profiles) {
   const button = makeElement(
     "button",
     "btn btn-small",
-    assignedItem
-      ? t("ai_banks.settings_button", "Settings")
-      : t("ai_banks.legacy_configure", "Configure"),
+    t("ai_banks.legacy_configure", "Configure"),
   );
   button.type = "button";
   button.addEventListener("click", () => {
-    if (assigned) {
-      selectProfileContext(assigned);
-    }
     openSettings("ai");
   });
   actions.append(button);
@@ -296,8 +290,8 @@ function renderAiBanks() {
   container.replaceChildren();
   setText("ai-banks-count", fmt("ai_banks.count", { count: profiles.length }));
   let count = 0;
-  if ((legacy.total ?? 0) > 0) {
-    container.append(renderLegacyCard(legacy, server, profiles));
+  if ((legacy.total ?? 0) > 0 && !legacyAssigned()) {
+    container.append(renderLegacyCard(legacy, server));
     count += 1;
   }
   for (const profile of profiles) {
@@ -325,12 +319,10 @@ function renderLegacyBanner() {
     return;
   }
   const legacy = data.legacy || {};
-  const profiles = data.ai_profiles || [];
   const bankId = legacy.bank_id || data.server?.legacy_bank_id || "";
-  const assigned = profiles.some((profile) => profile.bank_id === bankId);
   const show =
     (legacy.total ?? 0) > 0 &&
-    !assigned &&
+    !legacyAssigned() &&
     bankId &&
     bankId !== state.dismissedLegacyBankId;
   banner.hidden = !show;
@@ -363,7 +355,7 @@ function populateAiFilter() {
     const item = catalogItem(profile.ai_id) || profileAsCatalogItem(profile);
     select.add(new Option(contextOptionLabel(item), profile.ai_id));
   }
-  if ((legacy.total ?? 0) > 0) {
+  if ((legacy.total ?? 0) > 0 && !legacyAssigned()) {
     select.add(new Option(t("recent.legacy_records", "Legacy shared records"), "__legacy__"));
   }
   let current = "__all__";
@@ -430,9 +422,17 @@ function renderRecords() {
     row.append(makeElement("td", "cell-time", formatTime(record.message_sent_time)));
 
     const aiCell = makeElement("td", "cell-ai");
-    const item = record.ai_id
+    let item = record.ai_id
       ? catalogItem(record.ai_id) || profileAsCatalogItem(record)
       : null;
+    if (!item) {
+      const owner = (state.overview?.ai_profiles || []).find(
+        (profile) => profile.bank_id === record.bank_id,
+      );
+      if (owner) {
+        item = catalogItem(owner.ai_id) || profileAsCatalogItem(owner);
+      }
+    }
     const aiName = item
       ? robotName(item)
       : t("recent.legacy_records", "Legacy shared records");

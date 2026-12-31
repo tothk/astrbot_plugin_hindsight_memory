@@ -270,6 +270,18 @@ def test_update_to_bank_with_same_message_drops_duplicate_pending(sql) -> None:
     assert [(row.bank_id, row.ai_id) for row in rows] == [(DEFAULT_BANK_ID, "")]
 
 
+def test_legacy_bank_can_only_be_inherited_by_one_robot(sql) -> None:
+    first = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a")
+    second = sql.ensure_ai_profile("ai-b", "qq-2", "QQ", "bot-b")
+
+    inherited = sql.update_ai_bank(first.ai_id, DEFAULT_BANK_ID)
+
+    assert inherited.bank_id == DEFAULT_BANK_ID
+    with pytest.raises(ValueError, match="其他 AI"):
+        sql.update_ai_bank(second.ai_id, DEFAULT_BANK_ID)
+    assert sql.update_ai_bank(first.ai_id, DEFAULT_BANK_ID).bank_id == DEFAULT_BANK_ID
+
+
 def test_same_text_in_different_banks_is_not_deduplicated(sql) -> None:
     first = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a")
     second = sql.ensure_ai_profile("ai-b", "qq-2", "QQ", "bot-b")

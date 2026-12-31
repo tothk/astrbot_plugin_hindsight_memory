@@ -174,6 +174,14 @@ function legacyBankId() {
   return state.overview?.legacy?.bank_id || state.overview?.server?.legacy_bank_id || "";
 }
 
+function legacyAssigned() {
+  const bankId = legacyBankId();
+  return Boolean(
+    bankId &&
+      (state.overview?.ai_profiles || []).some((profile) => profile.bank_id === bankId),
+  );
+}
+
 function contextOptionLabel(item) {
   const parts = [robotName(item), platformShort(item)];
   if (!item.has_profile) {
@@ -282,6 +290,15 @@ function updateButtons() {
   $("ai-settings-save").disabled = !item || state.aiSettingsSaving;
   $("ai-settings-cancel").disabled = state.aiSettingsSaving;
   $("ai-use-legacy").disabled = !item || state.aiSettingsSaving || !legacyBankId();
+  const legacyAssignedNow = legacyAssigned();
+  const legacyAction = $("ai-use-legacy").closest(".inline-actions");
+  if (legacyAction) {
+    legacyAction.hidden = legacyAssignedNow;
+  }
+  const legacyField = $("settings-bank").closest(".field");
+  if (legacyField) {
+    legacyField.hidden = legacyAssignedNow;
+  }
   $("health-btn").disabled = state.healthLoading;
   updateAiSettingsLabels();
   updateSettingsTokenState();
@@ -320,6 +337,7 @@ export {
   formatTime,
   hideNotice,
   legacyBankId,
+  legacyAssigned,
   makeElement,
   mergeCatalogWithProfiles,
   newUuidV7,

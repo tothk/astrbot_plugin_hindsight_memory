@@ -127,6 +127,15 @@ class MemoryConsole:
         legacy = empty_counts()
         legacy.update(by_ai.pop("", empty_counts()))
         legacy["bank_id"] = config.bank_id
+        inherited = next(
+            (item for item in ai_profiles if item["bank_id"] == config.bank_id),
+            None,
+        )
+        if inherited is not None:
+            for key in ("total", "pending", "enqueued", "done", "other"):
+                inherited[key] += legacy[key]
+            legacy = empty_counts()
+            legacy["bank_id"] = config.bank_id
 
         operations = {
             "pending": int(operation_counts.get("pending", 0)),
@@ -171,7 +180,7 @@ class MemoryConsole:
         Args:
             page: 从 1 开始的页码。
             page_size: 每页条数，会被夹到 1..100。
-            ai_id: 仅看该 AI；None 表示全部，空串表示旧记录。
+            ai_id: 仅看该机器人当前的记忆库；None 表示全部，空串表示旧记录。
             persona_id: 仅看该人格；None 表示全部。
             status: 仅看该投递状态；None 表示全部。
 
@@ -186,9 +195,25 @@ class MemoryConsole:
 
         page = max(1, int(page))
         page_size = max(1, min(100, int(page_size)))
+        store_ai_id = ai_id
+        bank_id: str | None = None
+        if ai_id:
+            lister = getattr(self._store, "list_ai_profiles", None)
+            if callable(lister):
+                profiles = await asyncio.to_thread(lister)
+                profile = next(
+                    (item for item in profiles if item.ai_id == ai_id),
+                    None,
+                )
+                if profile is not None and profile.bank_id:
+                    # 机器人拥有的是记忆库，不是历史 ai_id。继承旧库后，
+                    # 旧记录的 ai_id 仍为空，但同样属于这个机器人。
+                    store_ai_id = None
+                    bank_id = profile.bank_id
         total = await asyncio.to_thread(
             self._store.count_messages,
-            ai_id=ai_id,
+            ai_id=store_ai_id,
+            bank_id=bank_id,
             persona_id=persona_id,
             status=status,
         )
@@ -199,7 +224,8 @@ class MemoryConsole:
             self._store.list_recent_messages,
             limit=page_size,
             offset=offset,
-            ai_id=ai_id,
+            ai_id=store_ai_id,
+            bank_id=bank_id,
             persona_id=persona_id,
             status=status,
         )

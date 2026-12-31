@@ -108,18 +108,20 @@ class FakeStore:
     def count_operations_by_status(self):
         return dict(self.operations)
 
-    def _filtered(self, ai_id=None, persona_id=None, status=None):
+    def _filtered(self, ai_id=None, persona_id=None, status=None, bank_id=None):
         rows = self.rows
         if ai_id is not None:
             rows = [row for row in rows if row.ai_id == ai_id]
+        if bank_id is not None:
+            rows = [row for row in rows if row.bank_id == bank_id]
         if persona_id is not None:
             rows = [row for row in rows if row.persona_id == persona_id]
         if status is not None:
             rows = [row for row in rows if row.flushed == status]
         return sorted(rows, key=lambda row: row.id, reverse=True)
 
-    def count_messages(self, *, ai_id=None, persona_id=None, status=None):
-        return len(self._filtered(ai_id, persona_id, status))
+    def count_messages(self, *, ai_id=None, bank_id=None, persona_id=None, status=None):
+        return len(self._filtered(ai_id, persona_id, status, bank_id))
 
     def list_recent_messages(
         self,
@@ -127,6 +129,7 @@ class FakeStore:
         limit=20,
         offset=0,
         ai_id=None,
+        bank_id=None,
         persona_id=None,
         status=None,
     ):
@@ -135,11 +138,14 @@ class FakeStore:
                 "limit": limit,
                 "offset": offset,
                 "ai_id": ai_id,
+                "bank_id": bank_id,
                 "persona_id": persona_id,
                 "status": status,
             }
         )
-        return self._filtered(ai_id, persona_id, status)[offset : offset + limit]
+        return self._filtered(ai_id, persona_id, status, bank_id)[
+            offset : offset + limit
+        ]
 
 
 class FakeClient:
@@ -323,6 +329,62 @@ async def test_overview_aggregates_totals_ai_profiles_and_operations() -> None:
     }
 
 
+async def test_inherited_legacy_bank_merges_into_owner_profile() -> None:
+    rows = [
+        make_raw(1, bank_id="bank-primary", status=FLUSHED_PENDING),
+        make_raw(
+            2,
+            ai_id="fish-ai",
+            bank_id="bank-primary",
+            status=FLUSHED_DONE,
+        ),
+        make_raw(3, ai_id="cat-ai", bank_id="bank-cat"),
+    ]
+    store = FakeStore(rows)
+    store.profiles = [
+        make_profile("fish-ai", bank_id="bank-primary"),
+        make_profile("cat-ai", bank_id="bank-cat"),
+    ]
+    console = MemoryConsole(FakeMemory(), store)
+
+    data = await console.overview()
+
+    fish = next(item for item in data["ai_profiles"] if item["ai_id"] == "fish-ai")
+    cat = next(item for item in data["ai_profiles"] if item["ai_id"] == "cat-ai")
+    assert fish["total"] == 2
+    assert fish["pending"] == 1
+    assert fish["done"] == 1
+    assert cat["total"] == 1
+    assert data["legacy"] == {
+        "total": 0,
+        "pending": 0,
+        "enqueued": 0,
+        "done": 0,
+        "other": 0,
+        "bank_id": "bank-primary",
+    }
+
+
+async def test_records_for_robot_with_inherited_bank_include_legacy_rows() -> None:
+    rows = [
+        make_raw(1, bank_id="bank-primary", text="旧记录"),
+        make_raw(2, ai_id="fish-ai", bank_id="bank-primary", text="新记录"),
+        make_raw(3, ai_id="cat-ai", bank_id="bank-cat", text="别的机器人"),
+    ]
+    store = FakeStore(rows)
+    store.profiles = [
+        make_profile("fish-ai", bank_id="bank-primary"),
+        make_profile("cat-ai", bank_id="bank-cat"),
+    ]
+    console = MemoryConsole(FakeMemory(), store)
+
+    page = await console.records(ai_id="fish-ai")
+
+    assert [item["id"] for item in page["items"]] == [2, 1]
+    assert store.list_calls[-1]["ai_id"] is None
+    assert store.list_calls[-1]["bank_id"] == "bank-primary"
+
+
 async def test_create_and_update_ai_bank_api() -> None:
     store = FakeStore([])
     memory = FakeMemory()
@@ -417,6 +479,7 @@ async def test_records_paginates_filters_and_truncates_preview() -> None:
         "limit": 100,
         "offset": 0,
         "ai_id": "cat-ai",
+        "bank_id": None,
         "persona_id": None,
         "status": FLUSHED_PENDING,
     }

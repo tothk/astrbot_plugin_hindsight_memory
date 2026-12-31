@@ -23,6 +23,7 @@
       },
       "bank": {
         "title": "Legacy shared bank",
+        "inherited_title": "Sync and recall settings",
         "token_on": "Token configured",
         "token_off": "No token",
         "batch": "Batch char limit",
@@ -64,7 +65,6 @@
         "settings_button": "Settings",
         "legacy_title": "Legacy shared bank",
         "legacy_unassigned": "Not assigned to any AI",
-        "legacy_assigned": "Used by {name}",
         "legacy_badge": "Legacy",
         "legacy_configure": "Configure"
       },
