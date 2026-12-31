@@ -112,6 +112,29 @@
         "health_failed": "连接测试失败，请稍后重试。",
         "close": "关闭提示"
       },
+      "config_check": {
+        "ok": "配置文件检查通过。",
+        "error": "配置文件检查失败，详情见日志。",
+        "failed": "配置文件检查发现 {count} 个问题：{details}",
+        "more": " 等共 {count} 项",
+        "issues": {
+          "file_missing": "找不到 AstrBot 配置文件：{file}",
+          "file_unreadable": "无法读取 AstrBot 配置文件：{file}",
+          "invalid_json": "AstrBot 配置文件 JSON 格式错误（第 {line} 行第 {column} 列）",
+          "root_not_object": "AstrBot 配置文件根节点不是对象",
+          "platform_missing": "配置文件中缺少 platform 配置段",
+          "platform_not_list": "配置文件的 platform 必须是数组",
+          "entry_not_object": "第 {index} 个平台配置不是对象",
+          "missing_id": "第 {index} 个平台配置缺少 id",
+          "invalid_id": "平台实例 id 含非法字符：{id}",
+          "missing_type": "第 {index} 个平台配置缺少 type",
+          "missing_enable": "平台 {id} 缺少 enable 字段",
+          "invalid_enable": "平台 {id} 的 enable 必须是布尔值",
+          "duplicate_id": "平台实例 id 重复：{id}（第 {positions} 项）",
+          "missing_appid": "平台 {id}（{type}）缺少 appid",
+          "duplicate_account": "同一个 QQ 官方机器人（appid={appid}）被配置了多次：{instances}"
+        }
+      },
       "settings": {
         "button": "设置",
         "title": "插件设置",

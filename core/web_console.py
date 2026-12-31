@@ -34,6 +34,12 @@ class ConsoleWebAPI:
             ("overview", self.overview, ["GET"], "Hindsight memory overview"),
             ("records", self.records, ["GET"], "Hindsight recent records"),
             ("health", self.health, ["GET"], "Hindsight service health"),
+            (
+                "config-check",
+                self.check_config,
+                ["GET"],
+                "Check AstrBot platform config",
+            ),
             ("sync", self.sync, ["POST"], "Run Hindsight sync now"),
             ("settings", self.get_settings, ["GET"], "Read plugin settings"),
             ("settings", self.save_settings, ["POST"], "Save plugin settings"),
@@ -110,6 +116,13 @@ class ConsoleWebAPI:
             return json_response(await self._console.health())
         except Exception as exc:
             return self._error("测试 Hindsight 连接失败", exc)
+
+    async def check_config(self):
+        """Validate AstrBot's platform configuration file."""
+        try:
+            return json_response(await self._console.config_check())
+        except Exception as exc:
+            return self._error("检查配置文件失败", exc)
 
     async def sync(self):
         """Trigger one full synchronization round."""

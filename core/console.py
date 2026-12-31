@@ -12,12 +12,14 @@ import math
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..hindsight.client import HindsightError
 from ..hindsight.plugin_config import clean_nickname
 from ..hindsight.sync import speaker_of
 from .ai_scope import build_ai_scope
+from .config_check import check_astrbot_platform_config
 from .memory_service import format_sync_result
 
 if TYPE_CHECKING:
@@ -47,6 +49,7 @@ class MemoryConsole:
         settings=None,
         reload_plugin: Callable[[], Awaitable[tuple[bool, str | None]]] | None = None,
         ai_candidates: Callable[[list], list[dict]] | None = None,
+        astrbot_config_path: str | Path | None = None,
     ) -> None:
         """初始化。
 
@@ -58,6 +61,8 @@ class MemoryConsole:
             settings: 提供 ``config`` 与 ``update_from_form`` 的自定义配置管理器。
             reload_plugin: 保存设置后触发插件重载的异步回调，返回是否成功与错误。
             ai_candidates: 返回所有机器人账号候选的回调。
+            astrbot_config_path: AstrBot 的 ``cmd_config.json`` 路径；提供后刷新时可
+                检查平台配置是否正确。
         """
         self._memory = memory
         self._store = store
@@ -65,6 +70,9 @@ class MemoryConsole:
         self._settings = settings
         self._reload_plugin = reload_plugin
         self._ai_candidates = ai_candidates
+        self._astrbot_config_path = (
+            Path(astrbot_config_path) if astrbot_config_path is not None else None
+        )
 
     def _persona_name(self, persona_id: str) -> str:
         """取人格显示名；解析失败不影响统计本身。"""
@@ -344,6 +352,14 @@ class MemoryConsole:
             "error": error,
             "detail": detail,
         }
+
+    async def config_check(self) -> dict:
+        """检查 AstrBot 平台配置文件中影响机器人识别的部分。"""
+        if self._astrbot_config_path is None:
+            return {"ok": True, "issues": []}
+        return await asyncio.to_thread(
+            check_astrbot_platform_config, self._astrbot_config_path
+        )
 
     @staticmethod
     def _settings_snapshot(config) -> dict:

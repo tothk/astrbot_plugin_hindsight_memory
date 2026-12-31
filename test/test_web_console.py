@@ -683,6 +683,7 @@ async def test_web_api_registers_routes_and_validates_record_filters() -> None:
         (f"/{PLUGIN_NAME}/overview", ["GET"]),
         (f"/{PLUGIN_NAME}/records", ["GET"]),
         (f"/{PLUGIN_NAME}/health", ["GET"]),
+        (f"/{PLUGIN_NAME}/config-check", ["GET"]),
         (f"/{PLUGIN_NAME}/sync", ["POST"]),
         (f"/{PLUGIN_NAME}/settings", ["GET"]),
         (f"/{PLUGIN_NAME}/settings", ["POST"]),
@@ -701,3 +702,45 @@ async def test_web_api_registers_routes_and_validates_record_filters() -> None:
         valid = await api.records()
     assert valid.status_code == 200
     assert json.loads(valid.body)["items"][0]["ai_id"] == "cat-ai"
+
+
+async def test_config_check_api_reports_duplicate_robot_config(tmp_path) -> None:
+    path = tmp_path / "cmd_config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "platform": [
+                    {
+                        "id": "qq-1",
+                        "type": "qq_official",
+                        "enable": True,
+                        "appid": "1905994772",
+                    },
+                    {
+                        "id": "qq-2",
+                        "type": "qq_official",
+                        "enable": True,
+                        "appid": "1905994772",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    console = MemoryConsole(
+        FakeMemory(),
+        FakeStore([]),
+        astrbot_config_path=path,
+    )
+    api = ConsoleWebAPI(console, ListLog())
+
+    response = await api.check_config()
+
+    assert response.status_code == 200
+    data = json.loads(response.body)
+    assert data["ok"] is False
+    assert [issue["code"] for issue in data["issues"]] == ["duplicate_account"]
+    assert (await MemoryConsole(FakeMemory(), FakeStore([])).config_check()) == {
+        "ok": True,
+        "issues": [],
+    }

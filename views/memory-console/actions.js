@@ -286,8 +286,57 @@ async function handleSync() {
   }
 }
 
+function formatConfigIssue(issue) {
+  const code = String(issue?.code || "unknown");
+  const params =
+    issue?.params && typeof issue.params === "object" ? issue.params : {};
+  return fmt(`config_check.issues.${code}`, params, issue?.message || code);
+}
+
+async function checkConfig() {
+  try {
+    const result = await bridge.apiGet("config-check");
+    const issues = Array.isArray(result?.issues) ? result.issues : [];
+    if (result?.ok !== false && issues.length === 0) {
+      showNotice(t("config_check.ok", "Configuration check passed."));
+      return;
+    }
+    if (issues.length === 0) {
+      showNotice(
+        t("config_check.error", "Configuration check failed. See the log for details."),
+        true,
+      );
+      return;
+    }
+    const count = issues.length || 1;
+    const details = issues
+      .slice(0, 3)
+      .map(formatConfigIssue)
+      .join("；");
+    const more =
+      issues.length > 3
+        ? fmt("config_check.more", { count: issues.length }, " (+{count})")
+        : "";
+    showNotice(
+      fmt(
+        "config_check.failed",
+        { count, details: `${details}${more}` },
+        "Configuration check found {count} issue(s): {details}",
+      ),
+      true,
+    );
+  } catch (error) {
+    console.error(error);
+    showNotice(
+      t("config_check.error", "Configuration check failed. See the log for details."),
+      true,
+    );
+  }
+}
+
 function bindEvents() {
   $("refresh-btn").addEventListener("click", async () => {
+    await checkConfig();
     await loadAll();
     await checkHealth();
   });

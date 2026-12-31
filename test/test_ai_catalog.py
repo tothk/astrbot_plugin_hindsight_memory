@@ -100,7 +100,7 @@ async def test_console_catalog_merges_profile_state_with_robot_candidates() -> N
         bank_id="bank-fish",
         bank_confirmed=False,
     )
-    missing = build_ai_scope("qq-1", "qq_official", "qq-2")
+    missing = build_ai_scope("qq-2", "qq_official", "qq-2")
     candidates = [
         {
             "ai_id": profile.ai_id,
@@ -111,7 +111,7 @@ async def test_console_catalog_merges_profile_state_with_robot_candidates() -> N
         },
         {
             "ai_id": missing.ai_id,
-            "platform_id": "qq-1",
+            "platform_id": "qq-2",
             "platform_name": "qq_official",
             "bot_id": "qq-2",
             "account_hint": "123456",

@@ -21,6 +21,7 @@ from astrbot_plugin_hindsight_memory.db.migrations import (
     run_migrations,
 )
 from astrbot_plugin_hindsight_memory.db.models.sql_model_manager import SqlModelManager
+from astrbot_plugin_hindsight_memory.hindsight.ids import content_hash, robot_ai_id
 from sqlalchemy import create_engine, text
 
 # v1 的形状：有 content_hash、没有 operation_id，批次归属靠 id 区间。
@@ -187,6 +188,69 @@ def _make_v2(db_file, rows=2, *, flushed=0):
             )
     engine.dispose()
     return rows
+
+
+def _make_v4(db_file, profiles, rows):
+    """造一个停在 v4、已有机器人档案与原始记录的库。"""
+    _make_v2(db_file, rows=0)
+    engine = _make_engine(db_file)
+    with engine.begin() as conn:
+        MIGRATIONS[3](conn)
+        MIGRATIONS[4](conn)
+        conn.exec_driver_sql("PRAGMA user_version = 4")
+        for profile in profiles:
+            conn.execute(
+                text(
+                    "INSERT INTO aiprofile (ai_id, platform_id, platform_name,"
+                    " bot_id, bank_id, bank_confirmed, user_nickname, llm_nickname,"
+                    " created_at, updated_at)"
+                    " VALUES (:ai_id, :platform_id, :platform_name, :bot_id,"
+                    " :bank_id, :bank_confirmed, :user_nickname, :llm_nickname,"
+                    " '2026-11-01T00:00:00+08:00', '2026-11-01T00:00:00+08:00')"
+                ),
+                profile,
+            )
+        for row in rows:
+            conn.execute(
+                text(
+                    "INSERT INTO rawmessage (record_date, document_id, sender_id,"
+                    " sender_name, persona_id, role, raw_message, message_sent_time,"
+                    " content_hash, flushed, operation_id, ai_id, platform_id,"
+                    " bot_id, bank_id)"
+                    " VALUES ('2026-11-01', :document_id, 'u', '用户', 'default',"
+                    " :role, :raw_message, '2026-11-01T10:00:00+08:00', :hash,"
+                    " :flushed, :operation_id, :ai_id, :platform_id, :bot_id,"
+                    " :bank_id)"
+                ),
+                row,
+            )
+    engine.dispose()
+
+
+def _raw_row(
+    document_id,
+    role,
+    text,
+    *,
+    bank_id,
+    ai_id,
+    platform_id,
+    bot_id,
+    flushed,
+    operation_id="",
+):
+    return {
+        "document_id": document_id,
+        "role": role,
+        "raw_message": text,
+        "hash": content_hash(document_id, role, text, bank_id),
+        "flushed": flushed,
+        "operation_id": operation_id,
+        "ai_id": ai_id,
+        "platform_id": platform_id,
+        "bot_id": bot_id,
+        "bank_id": bank_id,
+    }
 
 
 def _read_version(db_file):
@@ -617,3 +681,206 @@ def test_v3_profiles_get_legacy_nicknames_once(workdir, log):
     assert [(item.user_nickname, item.llm_nickname) for item in again] == [
         ("小满", "鱼")
     ]
+
+
+def test_v4_merges_duplicate_qq_official_profiles(workdir, log):
+    paths = PluginPaths(workdir / "plugin_data")
+    db_file = paths.sqlitedb_dir / SqlModelManager._DB_FILENAME
+    canonical = robot_ai_id("qq-1", "qq-1")
+    alias = robot_ai_id("qq-1", "qq_official")
+    _make_v4(
+        db_file,
+        profiles=[
+            {
+                "ai_id": canonical,
+                "platform_id": "qq-1",
+                "platform_name": "qq_official",
+                "bot_id": "qq-1",
+                "bank_id": "bank-a",
+                "bank_confirmed": 0,
+                "user_nickname": "",
+                "llm_nickname": "",
+            },
+            {
+                "ai_id": alias,
+                "platform_id": "qq-1",
+                "platform_name": "qq_official",
+                "bot_id": "qq_official",
+                "bank_id": "bank-b",
+                "bank_confirmed": 1,
+                "user_nickname": "甲用户",
+                "llm_nickname": "甲助手",
+            },
+        ],
+        rows=[
+            _raw_row(
+                "doc-1",
+                "user",
+                "旧问题",
+                bank_id="bank-a",
+                ai_id=canonical,
+                platform_id="qq-1",
+                bot_id="qq-1",
+                flushed=2,
+            ),
+            _raw_row(
+                "doc-1",
+                "user",
+                "旧问题",
+                bank_id="bank-b",
+                ai_id=alias,
+                platform_id="qq-1",
+                bot_id="qq_official",
+                flushed=0,
+            ),
+            _raw_row(
+                "doc-2",
+                "llm",
+                "在途",
+                bank_id="bank-a",
+                ai_id=canonical,
+                platform_id="qq-1",
+                bot_id="qq-1",
+                flushed=1,
+                operation_id="op-1",
+            ),
+            _raw_row(
+                "doc-3",
+                "user",
+                "已完成的保留",
+                bank_id="bank-b",
+                ai_id=alias,
+                platform_id="qq-1",
+                bot_id="qq_official",
+                flushed=2,
+            ),
+        ],
+    )
+
+    manager = SqlModelManager(paths, log)
+    try:
+        profiles = manager.list_ai_profiles()
+        rows = {
+            f"{row.document_id}:{row.raw_message}": row
+            for row in manager.list_recent_messages(limit=100)
+        }
+    finally:
+        manager.close()
+
+    assert len(profiles) == 1
+    profile = profiles[0]
+    assert profile.ai_id == canonical
+    assert profile.platform_id == "qq-1"
+    assert profile.bot_id == "qq-1"
+    # 已确认的群聊档案数据更多，应被选为保留方。
+    assert profile.bank_id == "bank-b"
+    assert profile.bank_confirmed is True
+    assert profile.user_nickname == "甲用户"
+    assert profile.llm_nickname == "甲助手"
+
+    assert set(rows) == {
+        "doc-1:旧问题",
+        "doc-2:在途",
+        "doc-3:已完成的保留",
+    }
+    for row in rows.values():
+        assert row.ai_id == canonical
+        assert row.platform_id == "qq-1"
+        assert row.bot_id == "qq-1"
+        assert row.bank_id == "bank-b"
+
+    # 另一个库里的同内容待办行保留；原在途行改为待投递到保留库。
+    assert rows["doc-1:旧问题"].flushed == 0
+    assert rows["doc-1:旧问题"].operation_id == ""
+    assert rows["doc-2:在途"].flushed == 0
+    assert rows["doc-2:在途"].operation_id == ""
+    # 保留库自己的已完成记录不被重投。
+    assert rows["doc-3:已完成的保留"].flushed == 2
+    assert rows["doc-2:在途"].content_hash == content_hash(
+        "doc-2", "llm", "在途", "bank-b"
+    )
+
+    assert _read_version(db_file) == CURRENT_VERSION
+    backups = list((paths.sqlitedb_dir / "backups").glob("raw_message.v4.*.db"))
+    assert len(backups) == 1
+
+
+def test_v4_promotes_sole_qq_official_alias_without_resend(workdir, log):
+    paths = PluginPaths(workdir / "plugin_data")
+    db_file = paths.sqlitedb_dir / SqlModelManager._DB_FILENAME
+    alias = robot_ai_id("qq-2", "qq_official")
+    canonical = robot_ai_id("qq-2", "qq-2")
+    other_ai = robot_ai_id("onebot-1", "999")
+    _make_v4(
+        db_file,
+        profiles=[
+            {
+                "ai_id": alias,
+                "platform_id": "qq-2",
+                "platform_name": "qq_official",
+                "bot_id": "qq_official",
+                "bank_id": "bank-c",
+                "bank_confirmed": 0,
+                "user_nickname": "乙用户",
+                "llm_nickname": "乙助手",
+            },
+            {
+                "ai_id": other_ai,
+                "platform_id": "onebot-1",
+                "platform_name": "aiocqhttp",
+                "bot_id": "999",
+                "bank_id": "bank-d",
+                "bank_confirmed": 1,
+                "user_nickname": "丙用户",
+                "llm_nickname": "丙助手",
+            },
+        ],
+        rows=[
+            _raw_row(
+                "doc-qq",
+                "user",
+                "私聊记录",
+                bank_id="bank-c",
+                ai_id=alias,
+                platform_id="qq-2",
+                bot_id="qq_official",
+                flushed=2,
+            ),
+            _raw_row(
+                "doc-onebot",
+                "user",
+                "OneBot 记录",
+                bank_id="bank-d",
+                ai_id=other_ai,
+                platform_id="onebot-1",
+                bot_id="999",
+                flushed=2,
+            ),
+        ],
+    )
+
+    manager = SqlModelManager(paths, log)
+    try:
+        profiles = {item.ai_id: item for item in manager.list_ai_profiles()}
+        rows = {row.document_id: row for row in manager.list_recent_messages(limit=100)}
+    finally:
+        manager.close()
+
+    assert set(profiles) == {canonical, other_ai}
+    qq = profiles[canonical]
+    assert qq.platform_id == "qq-2"
+    assert qq.bot_id == "qq-2"
+    assert qq.bank_id == "bank-c"
+    assert qq.bank_confirmed is False
+    assert (qq.user_nickname, qq.llm_nickname) == ("乙用户", "乙助手")
+    assert rows["doc-qq"].ai_id == canonical
+    assert rows["doc-qq"].bot_id == "qq-2"
+    assert rows["doc-qq"].flushed == 2
+    assert rows["doc-qq"].bank_id == "bank-c"
+
+    # 非 QQ 官方平台的身份与记录保持原样。
+    other = profiles[other_ai]
+    assert other.bot_id == "999"
+    assert other.bank_id == "bank-d"
+    assert rows["doc-onebot"].ai_id == other_ai
+    assert rows["doc-onebot"].bot_id == "999"

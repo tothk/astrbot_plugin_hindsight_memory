@@ -7,7 +7,7 @@ from astrbot.api.message_components import Plain
 from astrbot.api.platform import MessageType
 from astrbot.api.provider import LLMResponse, ProviderRequest
 from astrbot.api.star import Context, Star
-from astrbot.api.util import get_astrbot_plugin_data_path
+from astrbot.api.util import get_astrbot_data_path, get_astrbot_plugin_data_path
 
 from .config.config_manager import ConfigManager
 from .config.plugin_paths import PluginPaths
@@ -116,6 +116,7 @@ class HindsightMemory(Star):
             settings=self._config_manager,
             reload_plugin=self._reload_self,
             ai_candidates=lambda profiles: list_ai_candidates(self.context, profiles),
+            astrbot_config_path=Path(get_astrbot_data_path()) / "cmd_config.json",
         )
         ConsoleWebAPI(self._console, self.logger).register(self.context)
         self._recorder = Recorder(self._sql, self.logger, self._memory.note_saved)

@@ -112,6 +112,29 @@
         "health_failed": "Connection test failed. Please try again.",
         "close": "Dismiss notice"
       },
+      "config_check": {
+        "ok": "Configuration file check passed.",
+        "error": "Configuration file check failed. See the log for details.",
+        "failed": "Configuration check found {count} issue(s): {details}",
+        "more": " (+{count} more)",
+        "issues": {
+          "file_missing": "AstrBot configuration file not found: {file}",
+          "file_unreadable": "Cannot read AstrBot configuration file: {file}",
+          "invalid_json": "AstrBot configuration JSON is invalid (line {line}, column {column})",
+          "root_not_object": "AstrBot configuration root must be a JSON object",
+          "platform_missing": "The configuration has no platform section",
+          "platform_not_list": "The platform section must be an array",
+          "entry_not_object": "Platform entry #{index} is not an object",
+          "missing_id": "Platform entry #{index} is missing id",
+          "invalid_id": "Platform instance id contains invalid characters: {id}",
+          "missing_type": "Platform entry #{index} is missing type",
+          "missing_enable": "Platform {id} is missing enable",
+          "invalid_enable": "Platform {id} enable must be a boolean",
+          "duplicate_id": "Duplicate platform instance id: {id} (entries {positions})",
+          "missing_appid": "Platform {id} ({type}) is missing appid",
+          "duplicate_account": "The same QQ official bot (appid={appid}) is configured more than once: {instances}"
+        }
+      },
       "settings": {
         "button": "Settings",
         "title": "Plugin settings",

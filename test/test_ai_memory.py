@@ -191,7 +191,24 @@ def test_scope_from_event_reads_platform_and_bot_identity() -> None:
 
     assert scope.platform_id == "qq-instance"
     assert scope.platform_name == "qq_official"
-    assert scope.bot_id == "bot-1"
+    assert scope.bot_id == "qq-instance"
+
+
+def test_qq_official_scope_uses_only_the_platform_instance_identity() -> None:
+    private = build_ai_scope("qq-1", "qq_official", "qq-1")
+    group = build_ai_scope("qq-1", "qq_official", "mention-id")
+    webhook = build_ai_scope("qq-1", "qq_official_webhook", "qq_official")
+
+    assert private.bot_id == "qq-1"
+    assert group == private
+    assert webhook.bot_id == "qq-1"
+    assert webhook.ai_id == private.ai_id
+
+
+def test_onebot_scope_keeps_the_connected_account_id() -> None:
+    scope = build_ai_scope("onebot-1", "aiocqhttp", "999")
+
+    assert scope.bot_id == "999"
 
 
 async def test_registry_reuses_profile_for_same_ai(sql) -> None:
