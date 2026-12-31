@@ -13,7 +13,7 @@ from .config.config_manager import ConfigManager
 from .config.plugin_paths import PluginPaths
 from .core.ai_catalog import list_ai_candidates
 from .core.ai_scope import AIScopeRegistry
-from .core.capture import MessageCapture, bot_display_name
+from .core.capture import MessageCapture, bot_display_name, is_agent_wakeup
 from .core.console import MemoryConsole
 from .core.memory_service import MemoryService, format_sync_result
 from .core.persona import persona_from_conversation
@@ -35,6 +35,7 @@ _RECALL_NOT_PRIVATE = (
 _RETAIN_NOT_PRIVATE = (
     "本插件只在一对一私聊中记录记忆，群聊里的发言不会被写入任何人的记忆库。"
 )
+_RETAIN_NOT_WAKEUP = "AstrBot 主动唤醒（定时任务、后台任务或插件唤醒）不会写入记忆。"
 
 # 本插件注册的两个工具名。既是给 on_llm_request 判断「本轮有没有挂记忆工具」
 # 用的，也是下面那条提示词里点名的主语——两处必须一起改。
@@ -353,6 +354,8 @@ class HindsightMemory(Star):
         # 拿别人的话冒充这个人的过往。
         if not event.is_private_chat():
             return _RETAIN_NOT_PRIVATE
+        if is_agent_wakeup(event):
+            return _RETAIN_NOT_WAKEUP
 
         lines = [str(item).strip() for item in (query or []) if str(item).strip()]
         if not lines:
