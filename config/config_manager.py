@@ -10,6 +10,8 @@
 ``hindsight_api_key`` 键会在读取时映射为 ``hindsight_token``。旧 AstrBot 配置
 迁移完成后会原地替换成保留完整 schema 结构的停用提示：所有旧字段隐藏并
 恢复默认值，只有 ``migration_notice`` 字段可见，引导用户改用 WebUI 的设置面板。
+但如果现有配置损坏、无法安全读取，则保留两份文件并抛出 ``ConfigLoadError``，
+不会用默认值覆盖原文件，也不会静默回退到默认地址或默认记忆库。
 """
 
 from __future__ import annotations
@@ -32,6 +34,11 @@ LEGACY_CONFIG_NOTICE = (
     "旧配置已迁移到插件自定义配置文件，此文件不再生效。"
     "请前往 AstrBot WebUI → 插件 → Hindsight 记忆储存 → 记忆控制台 → 设置 修改配置。"
 )
+
+
+class ConfigLoadError(RuntimeError):
+    """配置损坏或无法读取，插件不能安全启动。"""
+
 
 # 表单可提交的键。token 单独处理：留空表示保持原值，clear_token 才清空。
 _ALLOWED_FIELDS = {
@@ -150,7 +157,12 @@ class ConfigManager:
             Path(legacy_config_path) if legacy_config_path is not None else None
         )
         self._log = log
-        self._config, needs_write, source = self._load()
+        try:
+            self._config, needs_write, source = self._load()
+        except ConfigLoadError as exc:
+            if self._log is not None:
+                self._log.error(str(exc))
+            raise
         if needs_write:
             self.save()
             self._log_write_result(source)
@@ -172,35 +184,57 @@ class ConfigManager:
         if self._log is not None:
             self._log.warning(message)
 
-    def _read_mapping(self, path: Path) -> dict | None:
-        """读取 JSON 对象；读不到或格式非法时返回 None。"""
+    def _config_error(self, path: Path, kind: str, reason: str) -> ConfigLoadError:
+        """构造包含恢复指引的配置错误。"""
+        message = (
+            f"{kind}损坏，插件已停止加载：{path}（{reason}）。"
+            "已保留原文件，不会回退到默认地址或默认记忆库。"
+        )
+        legacy = self._legacy_config_path
+        if legacy is not None and legacy.exists():
+            message += f"旧 AstrBot 配置也保持原样：{legacy}。"
+        message += "请修复或恢复配置后重启插件。"
+        return ConfigLoadError(message)
+
+    def _read_mapping(
+        self, path: Path, *, required: bool = False, kind: str = "配置"
+    ) -> dict | None:
+        """读取 JSON 对象；``required`` 为真时损坏会直接报错。"""
         try:
             with path.open("r", encoding="utf-8-sig") as file:
                 raw = json.load(file)
         except FileNotFoundError:
             return None
         except (json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
-            self._warn(f"配置文件读取失败，使用默认值：{path} ({exc})")
+            if required:
+                raise self._config_error(path, kind, str(exc)) from exc
+            self._warn(f"配置文件读取失败，已保留原文件：{path} ({exc})")
             return None
         if not isinstance(raw, dict):
-            self._warn(f"配置文件根节点不是对象，使用默认值：{path}")
+            if required:
+                raise self._config_error(path, kind, "根节点不是 JSON 对象")
+            self._warn(f"配置文件根节点不是对象，已保留原文件：{path}")
             return None
         return raw
 
     def _load(self) -> tuple[HindsightConfig, bool, str]:
         """返回 (配置, 是否需要回写, 来源标记)。"""
         if self.config_file.exists():
-            raw = self._read_mapping(self.config_file)
+            raw = self._read_mapping(self.config_file, required=True, kind="自定义配置")
             if raw is None:
-                # 已有自定义文件损坏时只恢复默认值，绝不回头覆盖成旧 AstrBot 配置。
-                return HindsightConfig(), True, "corrupt"
+                # 文件在存在性检查后消失：没有旧内容可保护，按全新安装处理。
+                return HindsightConfig.from_mapping(None), True, "defaults"
             normalized = _normalize_legacy_keys(raw)
             config = HindsightConfig.from_mapping(normalized)
             return config, config.to_mapping() != raw, "custom"
 
         raw = None
         if self._legacy_config_path is not None and self._legacy_config_path.exists():
-            legacy_raw = self._read_mapping(self._legacy_config_path)
+            legacy_raw = self._read_mapping(
+                self._legacy_config_path,
+                required=True,
+                kind="旧 AstrBot 配置",
+            )
             if legacy_raw is not None and not _is_legacy_notice(legacy_raw):
                 config = HindsightConfig.from_mapping(
                     _normalize_legacy_keys(legacy_raw)
@@ -218,8 +252,6 @@ class ConfigManager:
             )
         elif source == "defaults":
             self._log.info(f"未找到历史配置，已创建默认自定义配置：{self.config_file}")
-        elif source == "corrupt":
-            self._log.warning(f"自定义配置损坏，已按默认值重建：{self.config_file}")
         else:
             self._log.info(f"已规范化自定义配置文件：{self.config_file}")
 
@@ -230,8 +262,8 @@ class ConfigManager:
     def _retire_legacy_config(self) -> None:
         """把旧 AstrBot 配置文件替换成引导用户使用 WebUI 的提示。
 
-        自定义配置是唯一来源；旧文件即使还存在也不再读取。替换失败只记日志，
-        不影响插件启动和已保存的自定义配置。
+        自定义配置是唯一来源；旧文件即使还存在也不再读取。旧文件读不出来时
+        保留原样并告警，避免覆盖可能用于恢复的历史配置。
         """
         legacy = self._legacy_config_path
         if (
@@ -242,7 +274,7 @@ class ConfigManager:
             return
 
         raw = self._read_mapping(legacy)
-        if raw is not None and _is_legacy_notice(raw):
+        if raw is None or _is_legacy_notice(raw):
             return
         try:
             _write_json_atomic(legacy, _legacy_notice_payload())

@@ -7,6 +7,7 @@ import pytest
 from astrbot_plugin_hindsight_memory.config.config_manager import (
     LEGACY_CONFIG_NOTICE,
     LEGACY_CONFIG_NOTICE_KEY,
+    ConfigLoadError,
     ConfigManager,
 )
 from astrbot_plugin_hindsight_memory.config.plugin_paths import PluginPaths
@@ -153,19 +154,71 @@ def test_first_start_without_legacy_creates_default_custom_config(workdir, log):
     assert any("创建默认自定义配置" in msg for msg in log.text_of("info"))
 
 
-def test_corrupt_custom_config_is_rebuilt_without_falling_back_to_legacy(workdir):
+@pytest.mark.parametrize("content", ["{broken", "[]", '"text"', "null"])
+def test_corrupt_custom_config_preserves_files_and_raises(workdir, log, content):
     paths = make_paths(workdir)
     legacy = workdir / "astrbot_config.json"
-    write_json(legacy, {"hindsight_host": "from-astrbot"})
-    paths.config_file.write_text("{broken", encoding="utf-8")
-
-    manager = ConfigManager(paths, legacy_config_path=legacy)
-
-    assert manager.config.host == "localhost"
-    assert (
-        json.loads(paths.config_file.read_text(encoding="utf-8"))["hindsight_host"]
-        == "localhost"
+    write_json(
+        legacy,
+        {"hindsight_host": "from-astrbot", "hindsight_bank_id": "legacy-bank"},
     )
+    paths.config_file.parent.mkdir(parents=True, exist_ok=True)
+    paths.config_file.write_text(content, encoding="utf-8")
+    custom_before = paths.config_file.read_bytes()
+    legacy_before = legacy.read_bytes()
+
+    with pytest.raises(ConfigLoadError) as excinfo:
+        ConfigManager(paths, legacy_config_path=legacy, log=log)
+
+    message = str(excinfo.value)
+    assert str(paths.config_file) in message
+    assert str(legacy) in message
+    assert "默认" in message
+    assert paths.config_file.read_bytes() == custom_before
+    assert legacy.read_bytes() == legacy_before
+    assert log.text_of("error")
+    assert not any("已加载自定义配置文件" in msg for msg in log.text_of("info"))
+
+
+def test_corrupt_legacy_config_blocks_first_start_and_is_preserved(workdir, log):
+    paths = make_paths(workdir)
+    legacy = workdir / "astrbot_config.json"
+    legacy.write_text("{broken", encoding="utf-8")
+    legacy_before = legacy.read_bytes()
+
+    with pytest.raises(ConfigLoadError, match="旧 AstrBot 配置"):
+        ConfigManager(paths, legacy_config_path=legacy, log=log)
+
+    assert legacy.read_bytes() == legacy_before
+    assert not paths.config_file.exists()
+
+
+def test_corrupt_legacy_config_is_preserved_when_custom_config_exists(workdir, log):
+    paths = make_paths(workdir)
+    legacy = workdir / "astrbot_config.json"
+    write_json(paths.config_file, HindsightConfig(host="custom-host").to_mapping())
+    legacy.write_text("{broken", encoding="utf-8")
+    legacy_before = legacy.read_bytes()
+
+    manager = ConfigManager(paths, legacy_config_path=legacy, log=log)
+
+    assert manager.config.host == "custom-host"
+    assert legacy.read_bytes() == legacy_before
+    assert any("已保留原文件" in msg for msg in log.text_of("warning"))
+
+
+def test_reload_rejects_corrupt_custom_config_without_rewriting(workdir, log):
+    paths = make_paths(workdir)
+    write_json(paths.config_file, HindsightConfig(host="saved-host").to_mapping())
+    manager = ConfigManager(paths, log=log)
+    paths.config_file.write_text("{broken", encoding="utf-8")
+    corrupt_before = paths.config_file.read_bytes()
+
+    with pytest.raises(ConfigLoadError):
+        manager.reload()
+
+    assert manager.config.host == "saved-host"
+    assert paths.config_file.read_bytes() == corrupt_before
 
 
 def test_form_update_validates_preserves_token_and_can_clear_it(workdir):
