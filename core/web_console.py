@@ -2,17 +2,11 @@
 
 这里只负责把 HTTP 请求转成 ``MemoryConsole`` 调用，并处理参数校验与异常
 文案；统计口径和业务逻辑都在 ``core/console.py``，方便脱离 AstrBot 单测。
-
-插件仍声明兼容 AstrBot 4.29，而插件 Web API 是 4.30 才有的公开能力，所以
-相关导入和注册都要能优雅降级，不能因为旧宿主没有这个模块而让插件加载失败。
 """
 
 from __future__ import annotations
 
-try:
-    from astrbot.api.web import error_response, json_response, request
-except ImportError:  # pragma: no cover - only hit on AstrBot < 4.30
-    error_response = json_response = request = None  # type: ignore[assignment]
+from astrbot.api.web import error_response, json_response, request
 
 PLUGIN_NAME = "astrbot_plugin_hindsight_memory"
 
@@ -31,15 +25,11 @@ class ConsoleWebAPI:
         self._log = log
 
     def register(self, context) -> None:
-        """注册控制台路由；旧宿主没有该能力时直接跳过。
+        """注册控制台路由。
 
         Args:
             context: AstrBot 注入的插件上下文。
         """
-        if request is None or not hasattr(context, "register_web_api"):
-            self._log.info("当前 AstrBot 版本不支持插件 Web API，跳过记忆控制台注册")
-            return
-
         routes = (
             ("overview", self.overview, ["GET"], "Hindsight memory overview"),
             ("records", self.records, ["GET"], "Hindsight recent records"),

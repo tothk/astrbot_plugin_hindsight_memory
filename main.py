@@ -1,21 +1,13 @@
 from datetime import datetime
 from pathlib import Path
 
+from astrbot.api.agents import TextPart
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import Plain
 from astrbot.api.platform import MessageType
 from astrbot.api.provider import LLMResponse, ProviderRequest
 from astrbot.api.star import Context, Star
-
-try:
-    # AstrBot >= 4.30 exposes both of these in the plugin-facing namespaces.
-    from astrbot.api.agents import TextPart
-    from astrbot.api.util import get_astrbot_plugin_data_path
-except ImportError:
-    # AstrBot < 4.30: `astrbot.api.agents` does not exist yet, and the path
-    # helper only lives under `core.utils`. Same objects, private location.
-    from astrbot.core.agent.message import TextPart
-    from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
+from astrbot.api.util import get_astrbot_plugin_data_path
 
 from .config.config_manager import ConfigManager
 from .config.plugin_paths import PluginPaths
@@ -58,8 +50,6 @@ _MEMORY_TOOL_NAMES = ("proactive_recall", "proactive_retain")
 # 这里补回本插件自己需要的那一条，而不是复刻宿主整段提示：
 # 1. 只约束自己的两个工具，不替别的插件立规矩；
 # 2. 保留宿主的 <tool_use_instructions> 包裹，模型更容易按系统级约束处理；
-# 3. 4.29 的 full 模式本来就会注入 TOOL_CALL_PROMPT，两段并存只是措辞重复，
-#    不冲突，也不依赖任何 4.30 才有的 API。
 _TOOL_USE_HINT = (
     "<tool_use_instructions>\n"
     "When you call proactive_recall or proactive_retain: "
@@ -152,7 +142,7 @@ class HindsightMemory(Star):
         """保存设置后在线重载本插件，让新配置立即生效。
 
         Returns:
-            ``(是否重载成功, 错误信息)``；旧版 AstrBot 没有该接口时返回 False。
+            ``(是否重载成功, 错误信息)``；宿主没有 ``reload_star`` 时返回 False。
         """
         reload_star = getattr(self.context, "reload_star", None)
         if reload_star is None:
