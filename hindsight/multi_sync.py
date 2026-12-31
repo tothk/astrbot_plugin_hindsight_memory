@@ -49,7 +49,8 @@ class BankScopedStore:
 
 
 def _aggregate(total: SyncOutcome, part: SyncOutcome) -> SyncOutcome:
-    """Combine two sync outcomes into one summary."""
+    """Combine two sync outcomes, preserving every failure message."""
+    errors = [error for error in (total.error, part.error) if error]
     return SyncOutcome(
         messages=total.messages + part.messages,
         batches=total.batches + part.batches,
@@ -58,7 +59,7 @@ def _aggregate(total: SyncOutcome, part: SyncOutcome) -> SyncOutcome:
         completed=total.completed + part.completed,
         retried=total.retried + part.retried,
         released=total.released + part.released,
-        error=total.error or part.error,
+        error="; ".join(errors) or None,
     )
 
 
@@ -126,13 +127,11 @@ class MultiBankSync:
         )
 
     async def run(self, *, limit: int = 1000) -> SyncOutcome:
-        """Reconcile and submit every bank; stop after the first failure."""
+        """Reconcile and submit every bank; aggregate failures without stopping."""
         total = SyncOutcome()
         for bank_id in await self._bank_ids():
             outcome = await self._sync_for_bank(bank_id).run(limit=limit)
             total = _aggregate(total, outcome)
-            if not outcome.ok:
-                break
         return total
 
     async def reconcile(self) -> SyncOutcome:
@@ -144,7 +143,7 @@ class MultiBankSync:
         return total
 
     async def submit_records(self, records) -> SyncOutcome:
-        """Submit explicitly supplied records, grouped by their bank."""
+        """Submit all explicitly supplied records, grouped by their bank."""
         records = list(records)
         confirmed_ai_ids = await self._confirmed_ai_ids()
         if confirmed_ai_ids is not None:
@@ -165,6 +164,4 @@ class MultiBankSync:
         for bank_id in sorted(groups):
             outcome = await self._sync_for_bank(bank_id).submit_records(groups[bank_id])
             total = _aggregate(total, outcome)
-            if not outcome.ok:
-                break
         return total
