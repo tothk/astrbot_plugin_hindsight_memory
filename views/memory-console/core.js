@@ -295,6 +295,7 @@ function updateButtons() {
   $("ai-settings-ai").disabled = !item || state.aiSettingsSaving;
   $("ai-settings-save").disabled = !item || state.aiSettingsSaving;
   $("ai-settings-cancel").disabled = state.aiSettingsSaving;
+  $("current-robot-settings").disabled = !item;
   $("ai-use-legacy").disabled = !item || state.aiSettingsSaving || !legacyBankId();
   const legacyAssignedNow = legacyAssigned();
   const legacyAction = $("ai-use-legacy").closest(".inline-actions");

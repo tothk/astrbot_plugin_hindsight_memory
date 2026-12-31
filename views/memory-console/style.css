@@ -419,6 +419,69 @@ select:focus-visible {
   font-size: 11px;
 }
 
+.robot-bank-head {
+  align-items: flex-start;
+}
+
+.robot-bank-head-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.robot-bank-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-bottom: 10px;
+}
+
+.robot-bank-identity .persona-title {
+  min-width: 0;
+}
+
+.robot-bank-card .persona-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  font-size: 11px;
+}
+
+.robot-bank-card .bank-id {
+  margin: 0 0 10px;
+  font-size: 10px;
+}
+
+.robot-bank-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-height: 20px;
+}
+
+.robot-bank-stats .persona-count {
+  margin-bottom: 0;
+}
+
+.robot-bank-stats .persona-count strong {
+  font-size: 18px;
+}
+
+.robot-bank-stats .persona-meta {
+  margin-bottom: 0;
+}
+
+.robot-bank-empty,
+.robot-bank-hint {
+  margin: 0;
+  color: var(--mc-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .inline-actions {
   flex-wrap: wrap;
   margin-top: 14px;
@@ -435,31 +498,6 @@ select:focus-visible {
   background: color-mix(in srgb, var(--mc-bg) 72%, var(--mc-surface));
   font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
   font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.setting-list {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px 14px;
-  margin: 0;
-}
-
-.setting-list div {
-  min-width: 0;
-}
-
-.setting-list dt {
-  color: var(--mc-muted);
-  font-size: 10px;
-}
-
-.setting-list dd {
-  margin: 1px 0 0;
-  overflow: hidden;
-  font-size: 12px;
-  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -529,67 +567,9 @@ select:focus-visible {
   font-size: 12px;
 }
 
-.ai-banks-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 12px;
-}
-
-.persona-card {
-  position: relative;
-  min-width: 0;
-  padding: 14px;
-  overflow: hidden;
-  border: 1px solid var(--mc-border);
-  border-radius: 14px;
-  background:
-    linear-gradient(
-      145deg,
-      color-mix(in srgb, var(--mc-primary) 5%, var(--mc-surface)),
-      var(--mc-surface)
-    );
-}
-
-.persona-card::after {
-  position: absolute;
-  top: -28px;
-  right: -22px;
-  width: 86px;
-  height: 86px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--mc-primary) 8%, transparent);
-  content: "";
-  pointer-events: none;
-}
-
-.persona-card.is-unconfigured {
-  border-color: color-mix(in srgb, #c07a10 35%, var(--mc-border));
-}
-
-.legacy-card {
-  border-color: color-mix(in srgb, #c07a10 32%, var(--mc-border));
-}
-
-.persona-top {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  margin-bottom: 12px;
-}
-
 .persona-title {
   flex: 1;
   min-width: 0;
-}
-
-.persona-status {
-  position: relative;
-  z-index: 1;
-  flex: 0 0 auto;
-  margin-left: auto;
 }
 
 .persona-avatar {
@@ -657,25 +637,6 @@ select:focus-visible {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-}
-
-.persona-card .bank-id {
-  position: relative;
-  z-index: 1;
-  margin: 0 0 10px;
-  font-size: 10px;
-}
-
-.persona-card .persona-meta {
-  margin-bottom: 10px;
-}
-
-.card-actions {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 10px;
 }
 
 .empty-state {

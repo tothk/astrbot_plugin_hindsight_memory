@@ -81,30 +81,35 @@
           </div>
         </article>
 
-        <article class="card bank-card">
-          <div class="card-head">
-            <h2 id="bank-title"></h2>
-            <span class="pill pill-neutral" id="token-state">—</span>
+        <article class="card robot-bank-card" id="current-robot-card">
+          <div class="card-head robot-bank-head">
+            <h2 id="current-robot-title"></h2>
+            <div class="robot-bank-head-actions">
+              <span class="pill" id="current-robot-status" hidden>—</span>
+              <button class="btn btn-small" id="current-robot-settings" type="button">
+                <span id="current-robot-settings-label"></span>
+              </button>
+            </div>
           </div>
-          <code class="bank-id" id="bank-id">—</code>
-          <dl class="setting-list">
-            <div>
-              <dt id="batch-label"></dt>
-              <dd id="batch-chars">—</dd>
+          <p class="robot-bank-empty" id="current-robot-empty" hidden></p>
+          <div id="current-robot-body">
+            <div class="robot-bank-identity">
+              <span class="persona-avatar" id="current-robot-avatar">?</span>
+              <div class="persona-title">
+                <p class="persona-name" id="current-robot-name">—</p>
+                <p class="persona-id" id="current-robot-platform"></p>
+              </div>
             </div>
-            <div>
-              <dt id="recall-label"></dt>
-              <dd id="recall-quantity">—</dd>
+            <code class="bank-id" id="current-robot-bank-id">—</code>
+            <div class="robot-bank-stats">
+              <div class="persona-count" id="current-robot-count">
+                <strong id="current-robot-records">—</strong>
+                <span id="current-robot-records-unit"></span>
+              </div>
+              <div class="persona-meta" id="current-robot-chips"></div>
             </div>
-            <div>
-              <dt id="tokens-label"></dt>
-              <dd id="recall-tokens">—</dd>
-            </div>
-            <div>
-              <dt id="daily-label"></dt>
-              <dd id="daily-time">—</dd>
-            </div>
-          </dl>
+            <p class="hint robot-bank-hint" id="current-robot-hint" hidden></p>
+          </div>
         </article>
 
         <article class="card">
@@ -136,17 +141,6 @@
           <p class="metric-copy" id="operations-copy"></p>
           <p class="hint" id="operations-hint"></p>
         </article>
-      </section>
-
-      <section class="panel">
-        <div class="panel-head">
-          <div>
-            <h2 id="ai-banks-title"></h2>
-            <p class="panel-subtitle" id="ai-banks-subtitle"></p>
-          </div>
-          <span class="pill pill-neutral" id="ai-banks-count">—</span>
-        </div>
-        <div class="ai-banks-grid" id="ai-banks-list"></div>
       </section>
 
       <section class="panel">

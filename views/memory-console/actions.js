@@ -25,6 +25,7 @@ import {
 import {
   applyTranslations,
   populateAiFilter,
+  renderCurrentRobotCard,
   renderHealth,
   renderLegacyBanner,
   renderOverview,
@@ -377,10 +378,12 @@ function bindEvents() {
   });
   $("ai-context").addEventListener("change", (event) => {
     state.selectedAiId = event.target.value || null;
+    renderCurrentRobotCard();
     if (state.settingsOpen) {
       renderAiSettings();
     }
   });
+  $("current-robot-settings").addEventListener("click", () => openSettings("ai"));
   $("legacy-banner-settings").addEventListener("click", () => openSettings("ai"));
   $("legacy-banner-dismiss").addEventListener("click", () => {
     state.dismissedLegacyBankId = legacyBankId();

@@ -1,12 +1,9 @@
 import {
   $,
   bridge,
-  catalogItem,
-  ensureCatalogItem,
   fmt,
   makeElement,
   platformShort,
-  populateAiContextSelect,
   robotName,
   selectedCatalogItem,
   setText,
@@ -19,26 +16,6 @@ import {
 } from "./core.js";
 
 // Settings modal state, rendering and lifecycle.
-
-function selectAiContext(aiId) {
-  if (!catalogItem(aiId)) {
-    return;
-  }
-  state.selectedAiId = aiId;
-  const select = $("ai-context");
-  if (select) {
-    select.value = aiId;
-  }
-  if (state.settingsOpen) {
-    renderAiSettings();
-  }
-}
-
-function selectProfileContext(profile) {
-  ensureCatalogItem(profile);
-  populateAiContextSelect();
-  selectAiContext(profile.ai_id);
-}
 
 function applyAiSettingsTranslations() {
   setText("ai-settings-section-title", t("ai_settings.identity_title", "Selected AI"));
@@ -328,7 +305,6 @@ export {
   closeSettings,
   openSettings,
   renderAiSettings,
-  selectProfileContext,
   setSettingsTab,
   showAiSettingsError,
   showSettingsError,

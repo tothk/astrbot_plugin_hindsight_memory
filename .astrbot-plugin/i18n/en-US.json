@@ -21,15 +21,9 @@
         "summary_error": "Memory service is unreachable; check the address and network",
         "latency": "{ms} ms latency"
       },
-      "bank": {
-        "title": "Legacy shared bank",
-        "inherited_title": "Sync and recall settings",
-        "token_on": "Token configured",
-        "token_off": "No token",
-        "batch": "Batch char limit",
-        "recall_quantity": "Recall item cap",
-        "recall_tokens": "Recall token budget",
-        "daily": "Daily catch-up"
+      "current_robot": {
+        "title": "Current robot memory bank",
+        "not_created": "No memory bank yet. Open settings to create one."
       },
       "records": {
         "title": "Local records",
@@ -54,19 +48,11 @@
         "placeholder": "No robots available"
       },
       "ai_banks": {
-        "title": "Robot memory banks",
-        "subtitle": "Each robot account uses its own bank. Persona changes only affect the conversation, not memory ownership. Unconfigured robots keep recording locally and are submitted only after configuration.",
-        "count": "{count} robots",
-        "empty": "No robot memory banks yet. Send a message to a bot to create one, or choose a robot above and configure it in settings.",
         "records_unit": "records",
         "configured": "Configured",
         "unconfigured": "Needs configuration",
         "not_configured": "Not enabled",
-        "settings_button": "Settings",
-        "legacy_title": "Legacy shared bank",
-        "legacy_unassigned": "Not assigned to any AI",
-        "legacy_badge": "Legacy",
-        "legacy_configure": "Configure"
+        "settings_button": "Settings"
       },
       "legacy": {
         "title": "Legacy shared bank detected",

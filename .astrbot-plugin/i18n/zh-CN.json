@@ -21,15 +21,9 @@
         "summary_error": "记忆服务当前不可达，请检查地址与网络",
         "latency": "延迟 {ms} ms"
       },
-      "bank": {
-        "title": "旧共享记忆库",
-        "inherited_title": "同步与召回设置",
-        "token_on": "Token 已配置",
-        "token_off": "未配置 Token",
-        "batch": "单批字符上限",
-        "recall_quantity": "召回条数上限",
-        "recall_tokens": "召回 token 预算",
-        "daily": "每日补投"
+      "current_robot": {
+        "title": "当前机器人记忆库",
+        "not_created": "尚未创建记忆库，点击设置创建。"
       },
       "records": {
         "title": "本地记录",
@@ -54,19 +48,11 @@
         "placeholder": "暂无可用机器人"
       },
       "ai_banks": {
-        "title": "机器人记忆库",
-        "subtitle": "每个机器人账号独立使用一个记忆库；人格只影响对话表现，不再影响记忆归属。未配置的机器人只记录到本地，配置后才投递。",
-        "count": "{count} 个机器人",
-        "empty": "还没有机器人记忆库。给机器人发一条消息后会自动出现，也可以在上方选择机器人后进入设置创建。",
         "records_unit": "条记录",
         "configured": "已配置",
         "unconfigured": "待配置",
         "not_configured": "未启用",
-        "settings_button": "设置",
-        "legacy_title": "旧共享记忆库",
-        "legacy_unassigned": "未归属任何 AI",
-        "legacy_badge": "旧共享",
-        "legacy_configure": "去配置"
+        "settings_button": "设置"
       },
       "legacy": {
         "title": "检测到旧共享记忆库",
