@@ -62,6 +62,9 @@ class AIProfile(PBaseModel, table=True):
     bank_id: str = Field(default="", index=True, unique=True)
     # 自动发现只会建档，不激活投递；用户在设置中确认或修改记忆库后才置为 True。
     bank_confirmed: bool = Field(default=False)
+    # 这个机器人的记忆里，用户与 AI 分别使用的固定称呼。空串表示沿用记录值。
+    user_nickname: str = Field(default="")
+    llm_nickname: str = Field(default="")
     created_at: str = Field(default="")
     updated_at: str = Field(default="")
 

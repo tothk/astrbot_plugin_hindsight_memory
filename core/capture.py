@@ -132,6 +132,22 @@ def is_command_event(event: AstrMessageEvent) -> bool:
     return False
 
 
+def is_agent_wakeup(event: AstrMessageEvent) -> bool:
+    """判断事件是否由 AstrBot 主动唤醒产生。
+
+    定时任务、后台任务和插件唤醒都会包装成 ``AgentWakeupEvent``，沿用目标
+    会话的消息类型，但 ``event_kind`` 固定为 ``agent_wakeup``。这类事件里的
+    提示词是程序注入的，不是用户说的话，不能自动写入对话记忆。
+
+    Args:
+        event: 当前消息事件。
+
+    Returns:
+        True 表示这是程序主动唤醒事件。
+    """
+    return getattr(event, "event_kind", "") == "agent_wakeup"
+
+
 def reply_text(resp: LLMResponse) -> str:
     """取回复正文，非文本组件用占位符表示。
 
@@ -204,6 +220,9 @@ class MessageCapture:
         Args:
             event: 收到的消息事件。
         """
+        if is_agent_wakeup(event):
+            self._log.debug("跳过 AstrBot 主动唤醒事件的用户消息记录")
+            return
         # get_message_outline() 读的是原始消息链，wake_prefix 只被 AstrBot
         # 从 event.message_str 上剥掉，所以这里要自己再剥一次。
         #
@@ -251,6 +270,9 @@ class MessageCapture:
             event: 触发本次回复的消息事件。
             resp: 本次 agent 运行产生的响应。
         """
+        if is_agent_wakeup(event):
+            self._log.debug("跳过 AstrBot 主动唤醒事件的回复记录")
+            return
         # 先取正文再判守卫：纯图片回复经 reply_text() 后是 "[Image]" 而不是空串，
         # 不会被误判成空回复而漏记。
         text = reply_text(resp)

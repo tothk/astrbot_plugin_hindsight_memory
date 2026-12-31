@@ -34,6 +34,8 @@ class SqlModelManager:
         log=None,
         *,
         legacy_bank_id: str | None = None,
+        legacy_user_nickname: str = "",
+        legacy_llm_nickname: str = "",
     ) -> None:
         """初始化引擎、挂 WAL 并建表。
 
@@ -41,6 +43,8 @@ class SqlModelManager:
             plugin_paths: 提供 sqlitedb_dir 的路径对象。
             log: 可选的日志对象（提供 info/error），用于记录库文件位置与建表结果。
             legacy_bank_id: 升级前共用的记忆库 ID；用于回填旧记录的 bank_id。
+            legacy_user_nickname: 旧版全局用户称呼，仅用于升级时为已有机器人档案做一次性初始化。
+            legacy_llm_nickname: 旧版全局 AI 称呼，仅用于升级时为已有机器人档案做一次性初始化。
         """
         db_file = plugin_paths.sqlitedb_dir / self._DB_FILENAME
         self._log = log
@@ -72,6 +76,7 @@ class SqlModelManager:
 
         # 结构升级必须排在 create_all 之前：老库要先按版本链爬上来，
         # create_all 才不会用它那套「只建不补」的逻辑把老表晾在那儿。
+        seed_profile_nicknames = self._profile_table_needs_nickname_seed()
         run_migrations(self._engine, log=self._log)
         PBaseModel.metadata.create_all(self._engine)
         # create_all 只建新表，不会给已存在的表补列。开发期表结构改过几次，
@@ -80,6 +85,8 @@ class SqlModelManager:
         # 注意：迁移链只处理「有版本号变化」的库，版本号已经是当前值但结构
         # 落后（版本化之前手工改过表）的库仍由这里兜底。
         self._ensure_columns()
+        if seed_profile_nicknames:
+            self._seed_profile_nicknames(legacy_user_nickname, legacy_llm_nickname)
         self._backfill_legacy_bank(legacy_bank_id or DEFAULT_BANK_ID)
         # 实测期间最常需要确认的就是"库到底落在哪"，启动时打一次即可。
         if self._log is not None:
@@ -99,7 +106,11 @@ class SqlModelManager:
             "bank_id": "TEXT NOT NULL DEFAULT ''",
         }
         expected_ops = {"bank_id": "TEXT NOT NULL DEFAULT ''"}
-        expected_profiles = {"bank_confirmed": "BOOLEAN NOT NULL DEFAULT 0"}
+        expected_profiles = {
+            "bank_confirmed": "BOOLEAN NOT NULL DEFAULT 0",
+            "user_nickname": "TEXT NOT NULL DEFAULT ''",
+            "llm_nickname": "TEXT NOT NULL DEFAULT ''",
+        }
         with self._engine.begin() as conn:
             existing_raw = {
                 row[1] for row in conn.exec_driver_sql("PRAGMA table_info(rawmessage)")
@@ -134,6 +145,27 @@ class SqlModelManager:
                 conn.exec_driver_sql(f"ALTER TABLE aiprofile ADD COLUMN {column} {ddl}")
                 if self._log is not None:
                     self._log.info(f"数据库补列: aiprofile.{column}")
+
+    def _profile_table_needs_nickname_seed(self) -> bool:
+        """Check whether this upgrade is about to add the nickname columns."""
+        with self._engine.connect() as conn:
+            rows = conn.exec_driver_sql("PRAGMA table_info(aiprofile)").fetchall()
+        if not rows:
+            return False
+        columns = {row[1] for row in rows}
+        return "user_nickname" not in columns or "llm_nickname" not in columns
+
+    def _seed_profile_nicknames(self, user_nickname: str, llm_nickname: str) -> None:
+        """Copy legacy global nicknames into profiles created before v4."""
+        if not user_nickname and not llm_nickname:
+            return
+        with self._engine.begin() as conn:
+            conn.exec_driver_sql(
+                "UPDATE aiprofile SET "
+                "user_nickname = CASE WHEN user_nickname = '' THEN ? ELSE user_nickname END, "
+                "llm_nickname = CASE WHEN llm_nickname = '' THEN ? ELSE llm_nickname END",
+                (user_nickname, llm_nickname),
+            )
 
     def _backfill_legacy_bank(self, legacy_bank_id: str) -> None:
         """Give pre-multi-AI rows and operations the legacy shared bank ID.
@@ -291,6 +323,8 @@ class SqlModelManager:
         platform_name: str,
         bot_id: str,
         bank_id: str = "",
+        user_nickname: str = "",
+        llm_nickname: str = "",
     ) -> AIProfile:
         """Create an explicit AI profile; blank bank IDs get a UUIDv7."""
         wanted_bank = bank_id.strip() or new_uuid7()
@@ -309,6 +343,8 @@ class SqlModelManager:
                 bot_id=bot_id,
                 bank_id=wanted_bank,
                 bank_confirmed=True,
+                user_nickname=user_nickname,
+                llm_nickname=llm_nickname,
                 created_at=now,
                 updated_at=now,
             )
@@ -326,15 +362,34 @@ class SqlModelManager:
         with Session(self._engine, expire_on_commit=False) as session:
             return list(session.exec(statement))
 
-    def update_ai_bank(self, ai_id: str, bank_id: str) -> AIProfile:
-        """Confirm or change an AI's bank and reroute its pending local rows."""
+    def update_ai_bank(
+        self,
+        ai_id: str,
+        bank_id: str,
+        *,
+        user_nickname: str | None = None,
+        llm_nickname: str | None = None,
+    ) -> AIProfile:
+        """Confirm or change an AI's bank and optionally its display nicknames."""
         wanted = bank_id.strip()
         if not wanted:
             raise ValueError("记忆库 ID 不能为空")
         with self._bank_switch_lock:
-            return self._update_ai_bank_locked(ai_id, wanted)
+            return self._update_ai_bank_locked(
+                ai_id,
+                wanted,
+                user_nickname=user_nickname,
+                llm_nickname=llm_nickname,
+            )
 
-    def _update_ai_bank_locked(self, ai_id: str, wanted: str) -> AIProfile:
+    def _update_ai_bank_locked(
+        self,
+        ai_id: str,
+        wanted: str,
+        *,
+        user_nickname: str | None,
+        llm_nickname: str | None,
+    ) -> AIProfile:
         """Apply a bank change while holding the bank-switch lock."""
         now = datetime.now().astimezone().isoformat(timespec="seconds")
         with Session(self._engine, expire_on_commit=False) as session:
@@ -380,6 +435,10 @@ class SqlModelManager:
                     session.add(row)
                 profile.bank_id = wanted
             profile.bank_confirmed = True
+            if user_nickname is not None:
+                profile.user_nickname = user_nickname
+            if llm_nickname is not None:
+                profile.llm_nickname = llm_nickname
             profile.updated_at = now
             session.add(profile)
             try:
@@ -833,6 +892,7 @@ class SqlModelManager:
         self,
         *,
         ai_id: str | None = None,
+        bank_id: str | None = None,
         persona_id: str | None = None,
         status: int | None = None,
     ) -> int:
@@ -840,6 +900,7 @@ class SqlModelManager:
 
         Args:
             ai_id: 仅统计该 AI；None 表示不筛选，空串表示旧记录。
+            bank_id: 仅统计该记忆库；None 表示不筛选。
             persona_id: 仅统计该人格；None 表示不筛选。
             status: 仅统计该投递状态；None 表示不筛选。
 
@@ -849,6 +910,8 @@ class SqlModelManager:
         statement = select(func.count()).select_from(RawMessage)
         if ai_id is not None:
             statement = statement.where(RawMessage.ai_id == ai_id)
+        if bank_id is not None:
+            statement = statement.where(RawMessage.bank_id == bank_id)
         if persona_id is not None:
             statement = statement.where(RawMessage.persona_id == persona_id)
         if status is not None:
@@ -862,6 +925,7 @@ class SqlModelManager:
         limit: int = 20,
         offset: int = 0,
         ai_id: str | None = None,
+        bank_id: str | None = None,
         persona_id: str | None = None,
         status: int | None = None,
     ) -> list[RawMessage]:
@@ -871,6 +935,7 @@ class SqlModelManager:
             limit: 本次最多读取多少条。
             offset: 跳过多少条，用于分页。
             ai_id: 仅读取该 AI；None 表示不筛选，空串表示旧记录。
+            bank_id: 仅读取该记忆库；None 表示不筛选。
             persona_id: 仅读取该人格；None 表示不筛选。
             status: 仅读取该投递状态；None 表示不筛选。
 
@@ -880,6 +945,8 @@ class SqlModelManager:
         statement = select(RawMessage)
         if ai_id is not None:
             statement = statement.where(RawMessage.ai_id == ai_id)
+        if bank_id is not None:
+            statement = statement.where(RawMessage.bank_id == bank_id)
         if persona_id is not None:
             statement = statement.where(RawMessage.persona_id == persona_id)
         if status is not None:

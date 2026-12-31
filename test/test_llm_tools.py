@@ -210,6 +210,34 @@ class TestPrivateChatOnly:
         assert "已将" in retain
 
 
+class TestAgentWakeupGate:
+    @pytest.mark.parametrize("source", ["cron", "background_task", "plugin"])
+    async def test_retain_refuses_agent_wakeup(self, source: str) -> None:
+        memory = FakeMemory()
+        recorder = FakeRecorder()
+        fake = make_self(memory, recorder)
+        event = FakeEvent()
+        event.event_kind = "agent_wakeup"
+        event.source = source
+
+        result = await HindsightMemory.proactive_retain(
+            fake, event, ["定时任务里想写入的内容"]
+        )
+
+        assert recorder.batches == []
+        assert memory.sync_calls == []
+        assert result == plugin_main._RETAIN_NOT_WAKEUP
+
+    async def test_wakeup_gate_runs_before_query_validation(self) -> None:
+        fake = make_self()
+        event = FakeEvent()
+        event.event_kind = "agent_wakeup"
+
+        result = await HindsightMemory.proactive_retain(fake, event, [])
+
+        assert result == plugin_main._RETAIN_NOT_WAKEUP
+
+
 class TestProactiveRecall:
     async def test_unconfigured_ai_skips_remote_recall(self) -> None:
         memory = FakeMemory()

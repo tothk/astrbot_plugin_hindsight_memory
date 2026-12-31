@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from ..hindsight.ids import robot_ai_id
 from .recorder import resolve_bot_id
 
+_QQ_OFFICIAL_PLATFORMS = {"qq_official", "qq_official_webhook"}
+
 
 def _clean(value: object) -> str:
     return str(value or "").strip()
@@ -34,13 +36,18 @@ def build_ai_scope(
         platform_id: Unique AstrBot platform adapter instance ID.
         platform_name: Platform adapter type, used for display.
         bot_id: Robot account ID, or platform ID when the adapter lacks one.
+            QQ official adapters derive ``self_id`` from message content, so
+            their instance ID is the only stable per-bot identity.
 
     Returns:
         A deterministic AI scope whose ``ai_id`` is stable across restarts.
     """
     platform = _clean(platform_id) or "unknown-platform"
-    bot = _clean(bot_id) or platform
     name = _clean(platform_name) or platform
+    if name in _QQ_OFFICIAL_PLATFORMS:
+        bot = platform
+    else:
+        bot = _clean(bot_id) or platform
     return AIScope(
         ai_id=robot_ai_id(platform, bot),
         platform_id=platform,

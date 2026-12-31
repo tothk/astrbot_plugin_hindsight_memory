@@ -7,13 +7,13 @@ from astrbot.api.message_components import Plain
 from astrbot.api.platform import MessageType
 from astrbot.api.provider import LLMResponse, ProviderRequest
 from astrbot.api.star import Context, Star
-from astrbot.api.util import get_astrbot_plugin_data_path
+from astrbot.api.util import get_astrbot_data_path, get_astrbot_plugin_data_path
 
 from .config.config_manager import ConfigManager
 from .config.plugin_paths import PluginPaths
 from .core.ai_catalog import list_ai_candidates
 from .core.ai_scope import AIScopeRegistry
-from .core.capture import MessageCapture, bot_display_name
+from .core.capture import MessageCapture, bot_display_name, is_agent_wakeup
 from .core.console import MemoryConsole
 from .core.memory_service import MemoryService, format_sync_result
 from .core.persona import persona_from_conversation
@@ -35,6 +35,7 @@ _RECALL_NOT_PRIVATE = (
 _RETAIN_NOT_PRIVATE = (
     "本插件只在一对一私聊中记录记忆，群聊里的发言不会被写入任何人的记忆库。"
 )
+_RETAIN_NOT_WAKEUP = "AstrBot 主动唤醒（定时任务、后台任务或插件唤醒）不会写入记忆。"
 
 # 本插件注册的两个工具名。既是给 on_llm_request 判断「本轮有没有挂记忆工具」
 # 用的，也是下面那条提示词里点名的主语——两处必须一起改。
@@ -102,6 +103,8 @@ class HindsightMemory(Star):
             self._plugin_paths,
             self.logger,
             legacy_bank_id=self._hindsight.bank_id,
+            legacy_user_nickname=self._hindsight.user_nickname,
+            legacy_llm_nickname=self._hindsight.llm_nickname,
         )
         self._ai_registry = AIScopeRegistry(self._sql)
         # 先建记忆服务，再建 Recorder：Recorder 需要把「又存了一条」的事件
@@ -114,6 +117,7 @@ class HindsightMemory(Star):
             settings=self._config_manager,
             reload_plugin=self._reload_self,
             ai_candidates=lambda profiles: list_ai_candidates(self.context, profiles),
+            astrbot_config_path=Path(get_astrbot_data_path()) / "cmd_config.json",
         )
         ConsoleWebAPI(self._console, self.logger).register(self.context)
         self._recorder = Recorder(self._sql, self.logger, self._memory.note_saved)
@@ -350,6 +354,8 @@ class HindsightMemory(Star):
         # 拿别人的话冒充这个人的过往。
         if not event.is_private_chat():
             return _RETAIN_NOT_PRIVATE
+        if is_agent_wakeup(event):
+            return _RETAIN_NOT_WAKEUP
 
         lines = [str(item).strip() for item in (query or []) if str(item).strip()]
         if not lines:
@@ -372,9 +378,9 @@ class HindsightMemory(Star):
         #    上，抽取出来就变成「小满答应明天提醒吃药」——AI 的承诺成了用户的
         #    行为，之后召回时人格全错位。
         # 2. content_hash 含 role，同一句话被双方各说一遍时不会撞唯一索引。
-        # 昵称这里存的是**来源值**（人格名），配置里的 llm_nickname 交给渲染层
-        # 覆盖（见 sync.speaker_of）：在记录阶段就把配置烤进库，第二层「库里
-        # 的昵称」就永远用不上，改配置也改不动历史记录。
+        # 昵称这里存的是**来源值**（人格名），该机器人的 llm_nickname 交给
+        # 渲染层覆盖（见 sync.speaker_of）：在记录阶段就把配置烤进库，第二层
+        # 「库里的昵称」就永远用不上，改配置也改不动历史记录。
         bot_name = bot_display_name(self.context, persona_id)
         # 同一个 now：这批内容是同一次调用的产物，时间戳与 document_id 都该一致。
         now = datetime.now()

@@ -21,21 +21,17 @@
         "summary_error": "记忆服务当前不可达，请检查地址与网络",
         "latency": "延迟 {ms} ms"
       },
-      "bank": {
-        "title": "旧共享记忆库",
-        "token_on": "Token 已配置",
-        "token_off": "未配置 Token",
-        "batch": "单批字符上限",
-        "recall_quantity": "召回条数上限",
-        "recall_tokens": "召回 token 预算",
-        "daily": "每日补投"
+      "current_robot": {
+        "title": "当前机器人记忆库",
+        "not_created": "尚未创建记忆库，点击设置创建。"
       },
       "records": {
         "title": "本地记录",
         "unit": "条对话",
         "pending": "待投递",
         "enqueued": "已入队",
-        "done": "已确认"
+        "done": "已确认",
+        "refresh": "刷新最近记录"
       },
       "operations": {
         "title": "在途同步批次",
@@ -53,20 +49,11 @@
         "placeholder": "暂无可用机器人"
       },
       "ai_banks": {
-        "title": "机器人记忆库",
-        "subtitle": "每个机器人账号独立使用一个记忆库；人格只影响对话表现，不再影响记忆归属。未配置的机器人只记录到本地，配置后才投递。",
-        "count": "{count} 个机器人",
-        "empty": "还没有机器人记忆库。给机器人发一条消息后会自动出现，也可以在上方选择机器人后进入设置创建。",
         "records_unit": "条记录",
         "configured": "已配置",
         "unconfigured": "待配置",
         "not_configured": "未启用",
-        "settings_button": "设置",
-        "legacy_title": "旧共享记忆库",
-        "legacy_unassigned": "未归属任何 AI",
-        "legacy_assigned": "已由 {name} 使用",
-        "legacy_badge": "旧共享",
-        "legacy_configure": "去配置"
+        "settings_button": "设置"
       },
       "legacy": {
         "title": "检测到旧共享记忆库",
@@ -112,6 +99,29 @@
         "health_failed": "连接测试失败，请稍后重试。",
         "close": "关闭提示"
       },
+      "config_check": {
+        "ok": "配置文件检查通过。",
+        "error": "配置文件检查失败，详情见日志。",
+        "failed": "配置文件检查发现 {count} 个问题：{details}",
+        "more": " 等共 {count} 项",
+        "issues": {
+          "file_missing": "找不到 AstrBot 配置文件：{file}",
+          "file_unreadable": "无法读取 AstrBot 配置文件：{file}",
+          "invalid_json": "AstrBot 配置文件 JSON 格式错误（第 {line} 行第 {column} 列）",
+          "root_not_object": "AstrBot 配置文件根节点不是对象",
+          "platform_missing": "配置文件中缺少 platform 配置段",
+          "platform_not_list": "配置文件的 platform 必须是数组",
+          "entry_not_object": "第 {index} 个平台配置不是对象",
+          "missing_id": "第 {index} 个平台配置缺少 id",
+          "invalid_id": "平台实例 id 含非法字符：{id}",
+          "missing_type": "第 {index} 个平台配置缺少 type",
+          "missing_enable": "平台 {id} 缺少 enable 字段",
+          "invalid_enable": "平台 {id} 的 enable 必须是布尔值",
+          "duplicate_id": "平台实例 id 重复：{id}（第 {positions} 项）",
+          "missing_appid": "平台 {id}（{type}）缺少 appid",
+          "duplicate_account": "同一个 QQ 官方机器人（appid={appid}）被配置了多次：{instances}"
+        }
+      },
       "settings": {
         "button": "设置",
         "title": "插件设置",
@@ -130,8 +140,7 @@
         "sections": {
           "connection": "Hindsight 连接",
           "sync": "同步设置",
-          "recall": "召回设置",
-          "identity": "记忆中的称呼"
+          "recall": "召回设置"
         },
         "fields": {
           "host": "服务地址",
@@ -146,9 +155,7 @@
           "batch": "单批提交字符上限（500–50000）",
           "daily": "每日补投时间",
           "recall_quantity": "召回条数上限（1–30）",
-          "recall_tokens": "召回 token 预算（200–4000）",
-          "user": "用户称呼（可选）",
-          "ai": "AI 称呼（可选）"
+          "recall_tokens": "召回 token 预算（200–4000）"
         }
       },
       "ai_settings": {
@@ -168,6 +175,10 @@
         "bank_placeholder_new": "留空将自动生成 UUIDv7",
         "generate_bank": "随机生成",
         "use_legacy": "使用旧共享库",
+        "nicknames_title": "记忆中的称呼",
+        "user_label": "用户称呼（可选）",
+        "ai_label": "AI 称呼（可选）",
+        "nickname_note": "仅作用于这个机器人的记忆；留空则沿用对话记录里的名字。",
         "note": "保存会启用此机器人的记忆库并立即尝试投递本地积压；已投递的历史记录不会迁移。",
         "pending_create": "保存后会创建这个机器人的记忆库配置，第一条消息到来前就会准备好。",
         "pending_unconfigured": "本地有 {pending} 条待投递记录；保存并启用后会立即尝试投递。",

@@ -25,6 +25,7 @@ import {
 import {
   applyTranslations,
   populateAiFilter,
+  renderCurrentRobotCard,
   renderHealth,
   renderLegacyBanner,
   renderOverview,
@@ -49,8 +50,6 @@ async function handleSettingsSave(event) {
     sync_daily_time: $("settings-daily").value,
     recall_memory_quantity: Number($("settings-recall-quantity").value),
     recall_max_tokens: Number($("settings-recall-tokens").value),
-    user_nickname: $("settings-user").value,
-    llm_nickname: $("settings-ai").value,
   };
 
   state.settingsSaving = true;
@@ -116,6 +115,8 @@ async function handleAiSettingsSave(event) {
       result = await bridge.apiPost("ai-profiles/update", {
         ai_id: item.ai_id,
         bank_id: bank,
+        user_nickname: $("ai-settings-user").value,
+        llm_nickname: $("ai-settings-ai").value,
       });
     } else {
       result = await bridge.apiPost("ai-profiles", {
@@ -123,6 +124,8 @@ async function handleAiSettingsSave(event) {
         platform_name: item.platform_name,
         bot_id: item.bot_id,
         bank_id: bank,
+        user_nickname: $("ai-settings-user").value,
+        llm_nickname: $("ai-settings-ai").value,
       });
     }
     savedBank = result?.profile?.bank_id || bank;
@@ -284,11 +287,61 @@ async function handleSync() {
   }
 }
 
+function formatConfigIssue(issue) {
+  const code = String(issue?.code || "unknown");
+  const params =
+    issue?.params && typeof issue.params === "object" ? issue.params : {};
+  return fmt(`config_check.issues.${code}`, params, issue?.message || code);
+}
+
+async function checkConfig() {
+  try {
+    const result = await bridge.apiGet("config-check");
+    const issues = Array.isArray(result?.issues) ? result.issues : [];
+    if (result?.ok !== false && issues.length === 0) {
+      showNotice(t("config_check.ok", "Configuration check passed."));
+      return;
+    }
+    if (issues.length === 0) {
+      showNotice(
+        t("config_check.error", "Configuration check failed. See the log for details."),
+        true,
+      );
+      return;
+    }
+    const count = issues.length || 1;
+    const details = issues
+      .slice(0, 3)
+      .map(formatConfigIssue)
+      .join("；");
+    const more =
+      issues.length > 3
+        ? fmt("config_check.more", { count: issues.length }, " (+{count})")
+        : "";
+    showNotice(
+      fmt(
+        "config_check.failed",
+        { count, details: `${details}${more}` },
+        "Configuration check found {count} issue(s): {details}",
+      ),
+      true,
+    );
+  } catch (error) {
+    console.error(error);
+    showNotice(
+      t("config_check.error", "Configuration check failed. See the log for details."),
+      true,
+    );
+  }
+}
+
 function bindEvents() {
   $("refresh-btn").addEventListener("click", async () => {
+    await checkConfig();
     await loadAll();
     await checkHealth();
   });
+  $("records-refresh-btn").addEventListener("click", () => loadAll());
   $("sync-btn").addEventListener("click", handleSync);
   $("health-btn").addEventListener("click", () => checkHealth(true));
   $("notice-close").addEventListener("click", hideNotice);
@@ -326,10 +379,12 @@ function bindEvents() {
   });
   $("ai-context").addEventListener("change", (event) => {
     state.selectedAiId = event.target.value || null;
+    renderCurrentRobotCard();
     if (state.settingsOpen) {
       renderAiSettings();
     }
   });
+  $("current-robot-settings").addEventListener("click", () => openSettings("ai"));
   $("legacy-banner-settings").addEventListener("click", () => openSettings("ai"));
   $("legacy-banner-dismiss").addEventListener("click", () => {
     state.dismissedLegacyBankId = legacyBankId();

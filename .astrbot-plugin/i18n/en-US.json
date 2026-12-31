@@ -21,21 +21,17 @@
         "summary_error": "Memory service is unreachable; check the address and network",
         "latency": "{ms} ms latency"
       },
-      "bank": {
-        "title": "Legacy shared bank",
-        "token_on": "Token configured",
-        "token_off": "No token",
-        "batch": "Batch char limit",
-        "recall_quantity": "Recall item cap",
-        "recall_tokens": "Recall token budget",
-        "daily": "Daily catch-up"
+      "current_robot": {
+        "title": "Current robot memory bank",
+        "not_created": "No memory bank yet. Open settings to create one."
       },
       "records": {
         "title": "Local records",
         "unit": "conversations",
         "pending": "Pending",
         "enqueued": "Enqueued",
-        "done": "Confirmed"
+        "done": "Confirmed",
+        "refresh": "Refresh recent records"
       },
       "operations": {
         "title": "In-flight sync batches",
@@ -53,20 +49,11 @@
         "placeholder": "No robots available"
       },
       "ai_banks": {
-        "title": "Robot memory banks",
-        "subtitle": "Each robot account uses its own bank. Persona changes only affect the conversation, not memory ownership. Unconfigured robots keep recording locally and are submitted only after configuration.",
-        "count": "{count} robots",
-        "empty": "No robot memory banks yet. Send a message to a bot to create one, or choose a robot above and configure it in settings.",
         "records_unit": "records",
         "configured": "Configured",
         "unconfigured": "Needs configuration",
         "not_configured": "Not enabled",
-        "settings_button": "Settings",
-        "legacy_title": "Legacy shared bank",
-        "legacy_unassigned": "Not assigned to any AI",
-        "legacy_assigned": "Used by {name}",
-        "legacy_badge": "Legacy",
-        "legacy_configure": "Configure"
+        "settings_button": "Settings"
       },
       "legacy": {
         "title": "Legacy shared bank detected",
@@ -112,6 +99,29 @@
         "health_failed": "Connection test failed. Please try again.",
         "close": "Dismiss notice"
       },
+      "config_check": {
+        "ok": "Configuration file check passed.",
+        "error": "Configuration file check failed. See the log for details.",
+        "failed": "Configuration check found {count} issue(s): {details}",
+        "more": " (+{count} more)",
+        "issues": {
+          "file_missing": "AstrBot configuration file not found: {file}",
+          "file_unreadable": "Cannot read AstrBot configuration file: {file}",
+          "invalid_json": "AstrBot configuration JSON is invalid (line {line}, column {column})",
+          "root_not_object": "AstrBot configuration root must be a JSON object",
+          "platform_missing": "The configuration has no platform section",
+          "platform_not_list": "The platform section must be an array",
+          "entry_not_object": "Platform entry #{index} is not an object",
+          "missing_id": "Platform entry #{index} is missing id",
+          "invalid_id": "Platform instance id contains invalid characters: {id}",
+          "missing_type": "Platform entry #{index} is missing type",
+          "missing_enable": "Platform {id} is missing enable",
+          "invalid_enable": "Platform {id} enable must be a boolean",
+          "duplicate_id": "Duplicate platform instance id: {id} (entries {positions})",
+          "missing_appid": "Platform {id} ({type}) is missing appid",
+          "duplicate_account": "The same QQ official bot (appid={appid}) is configured more than once: {instances}"
+        }
+      },
       "settings": {
         "button": "Settings",
         "title": "Plugin settings",
@@ -130,8 +140,7 @@
         "sections": {
           "connection": "Hindsight connection",
           "sync": "Sync settings",
-          "recall": "Recall settings",
-          "identity": "Memory display names"
+          "recall": "Recall settings"
         },
         "fields": {
           "host": "Service address",
@@ -146,9 +155,7 @@
           "batch": "Batch character limit (500–50000)",
           "daily": "Daily catch-up time",
           "recall_quantity": "Recall item cap (1–30)",
-          "recall_tokens": "Recall token budget (200–4000)",
-          "user": "User display name (optional)",
-          "ai": "AI display name (optional)"
+          "recall_tokens": "Recall token budget (200–4000)"
         }
       },
       "ai_settings": {
@@ -168,6 +175,10 @@
         "bank_placeholder_new": "Leave blank to generate a UUIDv7",
         "generate_bank": "Generate",
         "use_legacy": "Use legacy shared bank",
+        "nicknames_title": "Memory names",
+        "user_label": "User name (optional)",
+        "ai_label": "AI name (optional)",
+        "nickname_note": "Applies only to this robot's memories; leave blank to use recorded names.",
         "note": "Saving enables this robot's bank and immediately attempts to submit local backlog. Already submitted history is not migrated.",
         "pending_create": "Saving creates this robot's memory profile before its first message arrives.",
         "pending_unconfigured": "Local pending records: {pending}. They will be submitted after saving.",

@@ -79,8 +79,8 @@ class HindsightConfig:
         recall_quantity: 每次对话注入上下文的记忆条数**上限**。
         recall_max_tokens: 注入的记忆正文总 token 预算，由服务端截断。
         daily_time: 每日补投时刻，``HH:MM`` 形式。
-        user_nickname: 写入记忆时代表用户的固定称呼，空串表示沿用记录值。
-        llm_nickname: 写入记忆时代表 AI 的固定称呼，空串表示沿用人格名。
+        user_nickname: 旧版全局用户称呼；仅用于升级迁移和无主旧记录，机器人称呼在 AIProfile 中。
+        llm_nickname: 旧版全局 AI 称呼；仅用于升级迁移和无主旧记录，机器人称呼在 AIProfile 中。
     """
 
     host: str = _DEFAULT_HOST

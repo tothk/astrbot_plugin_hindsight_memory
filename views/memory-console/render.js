@@ -5,11 +5,13 @@ import {
   contextOptionLabel,
   fmt,
   formatTime,
+  legacyAssigned,
   makeElement,
   platformShort,
   populateAiContextSelect,
   profileAsCatalogItem,
   robotName,
+  selectedCatalogItem,
   setText,
   state,
   statusKey,
@@ -19,9 +21,7 @@ import {
 } from "./core.js";
 import {
   applySettingsTranslations,
-  openSettings,
   renderAiSettings,
-  selectProfileContext,
 } from "./settings.js";
 
 // Console page rendering and filter option population.
@@ -35,23 +35,25 @@ function applyTranslations() {
 
   setText("health-title", t("health.title", "Hindsight connection"));
   setText("health-label", t("health.test", "Test connection"));
-  setText("bank-title", t("bank.title", "Legacy shared bank"));
-  setText("batch-label", t("bank.batch", "Batch char limit"));
-  setText("recall-label", t("bank.recall_quantity", "Recall item cap"));
-  setText("tokens-label", t("bank.recall_tokens", "Recall token budget"));
-  setText("daily-label", t("bank.daily", "Daily catch-up"));
+  setText("current-robot-title", t("current_robot.title", "Current robot memory bank"));
+  setText("current-robot-settings-label", t("ai_banks.settings_button", "Settings"));
   setText("records-title", t("records.title", "Local records"));
   setText("records-pending-label", t("records.pending", "Pending"));
   setText("records-enqueued-label", t("records.enqueued", "Enqueued"));
   setText("records-done-label", t("records.done", "Confirmed"));
   setText("operations-title", t("operations.title", "In-flight sync batches"));
   setText("operations-hint", t("operations.hint", ""));
-  setText("ai-banks-title", t("ai_banks.title", "AI memory banks"));
-  setText("ai-banks-subtitle", t("ai_banks.subtitle", ""));
   setText("recent-title", t("recent.title", "Recent records"));
   setText("recent-subtitle", t("recent.subtitle", ""));
   setText("filter-ai-label", t("recent.filter_ai", "AI"));
   setText("filter-status-label", t("recent.filter_status", "Delivery status"));
+  setText("records-refresh-label", t("refresh", "Refresh"));
+  const recordsRefresh = $("records-refresh-btn");
+  recordsRefresh.setAttribute(
+    "aria-label",
+    t("records.refresh", "Refresh recent records"),
+  );
+  recordsRefresh.title = t("records.refresh", "Refresh recent records");
   setText("col-time", t("table.time", "Time"));
   setText("col-ai", t("table.ai", "AI"));
   setText("col-role", t("table.role", "Role"));
@@ -121,23 +123,8 @@ function renderOverview() {
   if (!data) {
     return;
   }
-  const server = data.server || {};
-  const settings = data.settings || {};
   const totals = data.totals || {};
   const operations = data.operations || {};
-
-  setText("bank-id", server.legacy_bank_id || "—");
-  $("bank-id").title = server.legacy_bank_id || "";
-  setText(
-    "token-state",
-    server.token_configured
-      ? t("bank.token_on", "Token configured")
-      : t("bank.token_off", "No token"),
-  );
-  setText("batch-chars", String(settings.batch_chars ?? "—"));
-  setText("recall-quantity", String(settings.recall_quantity ?? "—"));
-  setText("recall-tokens", String(settings.recall_max_tokens ?? "—"));
-  setText("daily-time", settings.daily_time || "—");
 
   setText("records-total", String(totals.total ?? 0));
   setText("records-pending", String(totals.pending ?? 0));
@@ -153,7 +140,7 @@ function renderOverview() {
     }),
   );
 
-  renderAiBanks();
+  renderCurrentRobotCard();
   renderLegacyBanner();
   renderGenerated();
 }
@@ -172,150 +159,68 @@ function appendStatusChips(container, counts) {
   }
 }
 
-function renderAiBankCard(profile) {
-  const item = catalogItem(profile.ai_id) || profileAsCatalogItem(profile);
-  const configured = Boolean(profile.bank_confirmed);
-  const card = makeElement(
-    "article",
-    `persona-card${configured ? "" : " is-unconfigured"}`,
-  );
-  const top = makeElement("div", "persona-top");
-  const displayName = robotName(item);
-  const avatar = makeElement(
-    "span",
-    "persona-avatar",
-    Array.from(platformShort(item))[0] || "?",
-  );
-  const titleWrap = makeElement("div", "persona-title");
-  titleWrap.append(
-    makeElement("p", "persona-name", displayName),
-    makeElement("p", "persona-id", platformShort(item)),
-  );
-  const status = makeElement(
-    "span",
-    `pill persona-status${configured ? " is-ok" : " is-warn"}`,
-    configured
-      ? t("ai_banks.configured", "Configured")
-      : t("ai_banks.unconfigured", "Needs configuration"),
-  );
-  top.append(avatar, titleWrap, status);
-
-  const bankId = makeElement("code", "bank-id", profile.bank_id || "—");
-  bankId.title = profile.bank_id || "";
-  const count = makeElement("div", "persona-count");
-  count.append(
-    makeElement("strong", "", String(profile.total ?? 0)),
-    makeElement("span", "", t("ai_banks.records_unit", "records")),
-  );
-  const meta = makeElement("div", "persona-meta");
-  appendStatusChips(meta, profile);
-  const actions = makeElement("div", "card-actions");
-  const button = makeElement(
-    "button",
-    "btn btn-small",
-    t("ai_banks.settings_button", "Settings"),
-  );
-  button.type = "button";
-  button.addEventListener("click", () => {
-    selectProfileContext(profile);
-    openSettings("ai");
-  });
-  actions.append(button);
-  card.append(top, bankId, count, meta, actions);
-  return card;
-}
-
-function renderLegacyCard(legacy, server, profiles) {
-  const bankId = legacy.bank_id || server.legacy_bank_id || "";
-  const assigned = profiles.find((profile) => profile.bank_id === bankId);
-  const assignedItem = assigned
-    ? catalogItem(assigned.ai_id) || profileAsCatalogItem(assigned)
-    : null;
-  const card = makeElement("article", "persona-card legacy-card");
-  const top = makeElement("div", "persona-top");
-  const avatar = makeElement("span", "persona-avatar", "旧");
-  const titleWrap = makeElement("div", "persona-title");
-  titleWrap.append(
-    makeElement("p", "persona-name", t("ai_banks.legacy_title", "Legacy shared bank")),
-    makeElement(
-      "p",
-      "persona-id",
-      assignedItem
-        ? fmt(
-            "ai_banks.legacy_assigned",
-            { name: `${robotName(assignedItem)} · ${platformShort(assignedItem)}` },
-            "Used by {name}",
-          )
-        : t("ai_banks.legacy_unassigned", "Not assigned to any AI"),
-    ),
-  );
-  const status = makeElement(
-    "span",
-    "pill persona-status",
-    t("ai_banks.legacy_badge", "Legacy"),
-  );
-  top.append(avatar, titleWrap, status);
-  const bank = makeElement("code", "bank-id", bankId || "—");
-  bank.title = bankId || "";
-  const count = makeElement("div", "persona-count");
-  count.append(
-    makeElement("strong", "", String(legacy.total ?? 0)),
-    makeElement("span", "", t("ai_banks.records_unit", "records")),
-  );
-  const meta = makeElement("div", "persona-meta");
-  appendStatusChips(meta, legacy);
-  const actions = makeElement("div", "card-actions");
-  const button = makeElement(
-    "button",
-    "btn btn-small",
-    assignedItem
-      ? t("ai_banks.settings_button", "Settings")
-      : t("ai_banks.legacy_configure", "Configure"),
-  );
-  button.type = "button";
-  button.addEventListener("click", () => {
-    if (assigned) {
-      selectProfileContext(assigned);
-    }
-    openSettings("ai");
-  });
-  actions.append(button);
-  card.append(top, bank, count, meta, actions);
-  return card;
-}
-
-function renderAiBanks() {
-  const data = state.overview;
-  const container = $("ai-banks-list");
-  if (!data || !container) {
+function renderCurrentRobotCard() {
+  const card = $("current-robot-card");
+  if (!card) {
     return;
   }
-  const profiles = data.ai_profiles || [];
-  const legacy = data.legacy || {};
-  const server = data.server || {};
-  container.replaceChildren();
-  setText("ai-banks-count", fmt("ai_banks.count", { count: profiles.length }));
-  let count = 0;
-  if ((legacy.total ?? 0) > 0) {
-    container.append(renderLegacyCard(legacy, server, profiles));
-    count += 1;
-  }
-  for (const profile of profiles) {
-    container.append(renderAiBankCard(profile));
-    count += 1;
-  }
-  if (!count) {
-    container.append(
-      makeElement(
-        "div",
-        "empty-state",
-        t(
-          "ai_banks.empty",
-          "No AI memory banks yet. A profile appears after an AI talks, or you can preconfigure one from the selector above.",
-        ),
-      ),
+  const item = selectedCatalogItem();
+  const status = $("current-robot-status");
+  const empty = $("current-robot-empty");
+  const body = $("current-robot-body");
+  const settings = $("current-robot-settings");
+  const hint = $("current-robot-hint");
+  const chips = $("current-robot-chips");
+
+  if (!item) {
+    status.hidden = true;
+    settings.hidden = true;
+    body.hidden = true;
+    empty.hidden = false;
+    empty.textContent = t(
+      "ai_settings.empty",
+      "No robots are available. Configure a platform in AstrBot first.",
     );
+    chips.replaceChildren();
+    return;
   }
+
+  const profile = (state.overview?.ai_profiles || []).find(
+    (entry) => entry.ai_id === item.ai_id,
+  );
+  const platform = platformShort(item);
+  const configured = Boolean(item.has_profile && item.bank_confirmed);
+  empty.hidden = true;
+  body.hidden = false;
+  settings.hidden = false;
+  status.hidden = false;
+  status.className = configured ? "pill is-ok" : "pill";
+  status.textContent = !item.has_profile
+    ? t("ai_banks.not_configured", "Not enabled")
+    : configured
+      ? t("ai_banks.configured", "Configured")
+      : t("ai_banks.unconfigured", "Needs configuration");
+  setText("current-robot-avatar", Array.from(platform)[0] || "?");
+  setText("current-robot-name", robotName(item));
+  setText("current-robot-platform", platform);
+
+  const bankId = item.bank_id || profile?.bank_id || "";
+  setText("current-robot-bank-id", bankId || "—");
+  $("current-robot-bank-id").title = bankId;
+  setText("current-robot-records", String(profile?.total ?? 0));
+  setText("current-robot-records-unit", t("ai_banks.records_unit", "records"));
+  chips.replaceChildren();
+  if (profile) {
+    appendStatusChips(chips, profile);
+  }
+  chips.hidden = chips.childElementCount === 0;
+  hint.hidden = Boolean(item.has_profile);
+  hint.textContent = item.has_profile
+    ? ""
+    : t(
+        "current_robot.not_created",
+        "No memory bank yet. Open settings to create one.",
+      );
 }
 
 function renderLegacyBanner() {
@@ -325,12 +230,10 @@ function renderLegacyBanner() {
     return;
   }
   const legacy = data.legacy || {};
-  const profiles = data.ai_profiles || [];
   const bankId = legacy.bank_id || data.server?.legacy_bank_id || "";
-  const assigned = profiles.some((profile) => profile.bank_id === bankId);
   const show =
     (legacy.total ?? 0) > 0 &&
-    !assigned &&
+    !legacyAssigned() &&
     bankId &&
     bankId !== state.dismissedLegacyBankId;
   banner.hidden = !show;
@@ -363,7 +266,7 @@ function populateAiFilter() {
     const item = catalogItem(profile.ai_id) || profileAsCatalogItem(profile);
     select.add(new Option(contextOptionLabel(item), profile.ai_id));
   }
-  if ((legacy.total ?? 0) > 0) {
+  if ((legacy.total ?? 0) > 0 && !legacyAssigned()) {
     select.add(new Option(t("recent.legacy_records", "Legacy shared records"), "__legacy__"));
   }
   let current = "__all__";
@@ -430,9 +333,17 @@ function renderRecords() {
     row.append(makeElement("td", "cell-time", formatTime(record.message_sent_time)));
 
     const aiCell = makeElement("td", "cell-ai");
-    const item = record.ai_id
+    let item = record.ai_id
       ? catalogItem(record.ai_id) || profileAsCatalogItem(record)
       : null;
+    if (!item) {
+      const owner = (state.overview?.ai_profiles || []).find(
+        (profile) => profile.bank_id === record.bank_id,
+      );
+      if (owner) {
+        item = catalogItem(owner.ai_id) || profileAsCatalogItem(owner);
+      }
+    }
     const aiName = item
       ? robotName(item)
       : t("recent.legacy_records", "Legacy shared records");
@@ -490,6 +401,7 @@ function renderGenerated() {
 export {
   applyTranslations,
   populateAiFilter,
+  renderCurrentRobotCard,
   renderHealth,
   renderLegacyBanner,
   renderOverview,

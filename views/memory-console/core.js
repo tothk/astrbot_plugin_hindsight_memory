@@ -140,6 +140,8 @@ function profileAsCatalogItem(profile) {
     has_profile: true,
     bank_id: profile.bank_id || "",
     bank_confirmed: Boolean(profile.bank_confirmed),
+    user_nickname: profile.user_nickname || "",
+    llm_nickname: profile.llm_nickname || "",
   };
 }
 
@@ -153,6 +155,8 @@ function ensureCatalogItem(profile) {
     item.has_profile = true;
     item.bank_id = profile.bank_id || item.bank_id || "";
     item.bank_confirmed = Boolean(profile.bank_confirmed);
+    item.user_nickname = profile.user_nickname || "";
+    item.llm_nickname = profile.llm_nickname || "";
     return item;
   }
   item = profileAsCatalogItem(profile);
@@ -172,6 +176,14 @@ function selectedCatalogItem() {
 
 function legacyBankId() {
   return state.overview?.legacy?.bank_id || state.overview?.server?.legacy_bank_id || "";
+}
+
+function legacyAssigned() {
+  const bankId = legacyBankId();
+  return Boolean(
+    bankId &&
+      (state.overview?.ai_profiles || []).some((profile) => profile.bank_id === bankId),
+  );
 }
 
 function contextOptionLabel(item) {
@@ -271,6 +283,7 @@ function updateButtons() {
     state.healthLoading ? t("health.testing", "Testing…") : t("health.test", "Test connection"),
   );
   $("refresh-btn").disabled = state.loading;
+  $("records-refresh-btn").disabled = state.loading;
   $("sync-btn").disabled = state.syncing;
   $("settings-btn").disabled = state.settingsLoading || state.settingsSaving || state.aiSettingsSaving;
   $("settings-save").disabled =
@@ -279,9 +292,21 @@ function updateButtons() {
   $("settings-tab-ai").disabled = state.settingsSaving || state.aiSettingsSaving;
   $("settings-tab-global").disabled = state.settingsSaving || state.aiSettingsSaving;
   $("ai-settings-bank").disabled = !item || state.aiSettingsSaving;
+  $("ai-settings-user").disabled = !item || state.aiSettingsSaving;
+  $("ai-settings-ai").disabled = !item || state.aiSettingsSaving;
   $("ai-settings-save").disabled = !item || state.aiSettingsSaving;
   $("ai-settings-cancel").disabled = state.aiSettingsSaving;
+  $("current-robot-settings").disabled = !item;
   $("ai-use-legacy").disabled = !item || state.aiSettingsSaving || !legacyBankId();
+  const legacyAssignedNow = legacyAssigned();
+  const legacyAction = $("ai-use-legacy").closest(".inline-actions");
+  if (legacyAction) {
+    legacyAction.hidden = legacyAssignedNow;
+  }
+  const legacyField = $("settings-bank").closest(".field");
+  if (legacyField) {
+    legacyField.hidden = legacyAssignedNow;
+  }
   $("health-btn").disabled = state.healthLoading;
   updateAiSettingsLabels();
   updateSettingsTokenState();
@@ -320,6 +345,7 @@ export {
   formatTime,
   hideNotice,
   legacyBankId,
+  legacyAssigned,
   makeElement,
   mergeCatalogWithProfiles,
   newUuidV7,

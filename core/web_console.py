@@ -34,6 +34,12 @@ class ConsoleWebAPI:
             ("overview", self.overview, ["GET"], "Hindsight memory overview"),
             ("records", self.records, ["GET"], "Hindsight recent records"),
             ("health", self.health, ["GET"], "Hindsight service health"),
+            (
+                "config-check",
+                self.check_config,
+                ["GET"],
+                "Check AstrBot platform config",
+            ),
             ("sync", self.sync, ["POST"], "Run Hindsight sync now"),
             ("settings", self.get_settings, ["GET"], "Read plugin settings"),
             ("settings", self.save_settings, ["POST"], "Save plugin settings"),
@@ -111,6 +117,13 @@ class ConsoleWebAPI:
         except Exception as exc:
             return self._error("测试 Hindsight 连接失败", exc)
 
+    async def check_config(self):
+        """Validate AstrBot's platform configuration file."""
+        try:
+            return json_response(await self._console.config_check())
+        except Exception as exc:
+            return self._error("检查配置文件失败", exc)
+
     async def sync(self):
         """Trigger one full synchronization round."""
         try:
@@ -174,7 +187,14 @@ class ConsoleWebAPI:
             return error_response("设置内容必须是 JSON 对象", status_code=400)
         try:
             profile = await self._console.update_ai_bank(
-                payload.get("ai_id", ""), payload.get("bank_id", "")
+                payload.get("ai_id", ""),
+                payload.get("bank_id", ""),
+                user_nickname=(
+                    payload.get("user_nickname") if "user_nickname" in payload else None
+                ),
+                llm_nickname=(
+                    payload.get("llm_nickname") if "llm_nickname" in payload else None
+                ),
             )
         except ValueError as exc:
             return error_response(str(exc), status_code=400)

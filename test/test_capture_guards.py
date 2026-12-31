@@ -7,6 +7,13 @@ activated_handlers。这里用假事件对象把这条判定单独钉住，不�
 
 from types import SimpleNamespace
 
+import pytest
+from astrbot_plugin_hindsight_memory.core import capture
+from astrbot_plugin_hindsight_memory.core.capture import (
+    is_agent_wakeup,
+    is_command_event,
+)
+
 from astrbot.core.platform import MessageType
 from astrbot.core.star.filter.command import CommandFilter
 from astrbot.core.star.filter.command_group import CommandGroupFilter
@@ -15,9 +22,6 @@ from astrbot.core.star.filter.event_message_type import (
     EventMessageTypeFilter,
 )
 from astrbot.core.star.filter.regex import RegexFilter
-
-from astrbot_plugin_hindsight_memory.core import capture
-from astrbot_plugin_hindsight_memory.core.capture import is_command_event
 
 
 class FakeHandler:
@@ -57,7 +61,9 @@ class TestIsCommandEvent:
 
     def test_plain_handler_is_not_command(self):
         # 只有 event_message_type 之类的过滤器时，这是一条普通聊天。
-        event = FakeEvent([FakeHandler(EventMessageTypeFilter(EventMessageType.PRIVATE_MESSAGE))])
+        event = FakeEvent(
+            [FakeHandler(EventMessageTypeFilter(EventMessageType.PRIVATE_MESSAGE))]
+        )
         assert is_command_event(event) is False
 
     def test_no_activated_handlers_is_not_command(self):
@@ -143,3 +149,40 @@ class TestCaptureReplyStopSignal:
         await capture_messages.capture_reply(StoppableReplyEvent(), resp)
 
         assert [row.raw_message for row in recorder.saved] == ["那早点休息吧"]
+
+
+class AgentWakeupEvent:
+    """只保留拦截判定需要的字段；若守卫没有提前返回，缺方法会直接报错。"""
+
+    event_kind = "agent_wakeup"
+
+    def __init__(self, source: str) -> None:
+        self.source = source
+
+
+@pytest.mark.parametrize("source", ["cron", "background_task", "plugin"])
+async def test_agent_wakeup_is_never_captured(source: str) -> None:
+    recorder = RecordingRecorder()
+    messages = capture.MessageCapture(
+        context=object(),
+        recorder=recorder,
+        notify_failed=None,
+        log=SimpleNamespace(debug=lambda *args, **kwargs: None),
+    )
+    event = AgentWakeupEvent(source)
+    resp = SimpleNamespace(
+        role="assistant",
+        result_chain=None,
+        completion_text="Task complete",
+    )
+
+    await messages.capture_user(event)
+    await messages.capture_reply(event, resp)
+
+    assert recorder.saved == []
+
+
+def test_is_agent_wakeup_only_matches_agent_wakeup_events() -> None:
+    assert is_agent_wakeup(AgentWakeupEvent("cron")) is True
+    assert is_agent_wakeup(SimpleNamespace(event_kind="message")) is False
+    assert is_agent_wakeup(SimpleNamespace()) is False

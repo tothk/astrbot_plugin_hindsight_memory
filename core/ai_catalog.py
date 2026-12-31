@@ -75,10 +75,10 @@ def _robot_accounts(context: Any, profiles: Sequence[Any]) -> list[dict[str, str
         if platform_name not in _SUPPORTED_PLATFORMS:
             continue
         if platform_name in ("qq_official", "qq_official_webhook"):
-            # Private QQ messages can omit a stable adapter self_id; capture
-            # then falls back to the platform instance ID. Use the same value
-            # before the first message so pre-created profiles match later ones.
-            bot_ids = observed_by_platform.get(platform_id) or {platform_id}
+            # QQ official self_id varies by message type (mention ID,
+            # "qq_official", platform_id). The instance owns one bot, so use
+            # the same canonical identity as capture and never list aliases.
+            bot_ids = {platform_id}
         else:
             bot_ids = set(observed_by_platform.get(platform_id, set()))
             bot_ids.update(_aiocqhttp_bot_ids(inst))

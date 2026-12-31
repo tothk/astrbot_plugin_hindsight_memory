@@ -1,12 +1,9 @@
 import {
   $,
   bridge,
-  catalogItem,
-  ensureCatalogItem,
   fmt,
   makeElement,
   platformShort,
-  populateAiContextSelect,
   robotName,
   selectedCatalogItem,
   setText,
@@ -20,31 +17,30 @@ import {
 
 // Settings modal state, rendering and lifecycle.
 
-function selectAiContext(aiId) {
-  if (!catalogItem(aiId)) {
-    return;
-  }
-  state.selectedAiId = aiId;
-  const select = $("ai-context");
-  if (select) {
-    select.value = aiId;
-  }
-  if (state.settingsOpen) {
-    renderAiSettings();
-  }
-}
-
-function selectProfileContext(profile) {
-  ensureCatalogItem(profile);
-  populateAiContextSelect();
-  selectAiContext(profile.ai_id);
-}
-
 function applyAiSettingsTranslations() {
   setText("ai-settings-section-title", t("ai_settings.identity_title", "Selected AI"));
   setText("ai-settings-bank-label", t("ai_settings.bank_label", "Memory bank ID"));
   setText("ai-generate-bank-label", t("ai_settings.generate_bank", "Generate"));
   setText("ai-use-legacy-label", t("ai_settings.use_legacy", "Use legacy shared bank"));
+  setText(
+    "ai-settings-nicknames-title",
+    t("ai_settings.nicknames_title", "Memory names"),
+  );
+  setText(
+    "ai-settings-user-label",
+    t("ai_settings.user_label", "User name (optional)"),
+  );
+  setText(
+    "ai-settings-ai-label",
+    t("ai_settings.ai_label", "AI name (optional)"),
+  );
+  setText(
+    "ai-settings-nickname-note",
+    t(
+      "ai_settings.nickname_note",
+      "Applies only to this robot's memories; leave blank to use recorded names.",
+    ),
+  );
   setText("ai-settings-note", t("ai_settings.note", ""));
   setText("ai-settings-cancel-label", t("ai_settings.cancel", "Close"));
   updateAiSettingsLabels();
@@ -56,7 +52,6 @@ function applySettingsTranslations() {
   setText("settings-connection-title", t("settings.sections.connection", "Hindsight connection"));
   setText("settings-sync-title", t("settings.sections.sync", "Sync settings"));
   setText("settings-recall-title", t("settings.sections.recall", "Recall settings"));
-  setText("settings-identity-title", t("settings.sections.identity", "Memory display names"));
   setText("settings-host-label", t("settings.fields.host", "Service address"));
   setText("settings-port-label", t("settings.fields.port", "Port"));
   setText("settings-bank-label", t("settings.fields.bank", "Legacy shared bank ID"));
@@ -66,8 +61,6 @@ function applySettingsTranslations() {
   setText("settings-daily-label", t("settings.fields.daily", "Daily catch-up time"));
   setText("settings-recall-quantity-label", t("settings.fields.recall_quantity", "Recall item cap"));
   setText("settings-recall-tokens-label", t("settings.fields.recall_tokens", "Recall token budget"));
-  setText("settings-user-label", t("settings.fields.user", "User display name"));
-  setText("settings-ai-label", t("settings.fields.ai", "AI display name"));
   setText("settings-note", t("settings.note", ""));
   setText("settings-cancel-label", t("settings.cancel", "Cancel"));
   setText(
@@ -114,8 +107,6 @@ function populateSettings(data) {
   $("settings-daily").value = values.sync_daily_time ?? "";
   $("settings-recall-quantity").value = values.recall_memory_quantity ?? "";
   $("settings-recall-tokens").value = values.recall_max_tokens ?? "";
-  $("settings-user").value = values.user_nickname ?? "";
-  $("settings-ai").value = values.llm_nickname ?? "";
   $("settings-token").value = "";
   showSettingsError("");
   updateSettingsTokenState();
@@ -183,6 +174,8 @@ function renderAiSettings({ preserveBank = false } = {}) {
     );
     input.value = "";
     input.placeholder = t("ai_settings.bank_placeholder_new", "Leave blank to generate a UUIDv7");
+    $("ai-settings-user").value = "";
+    $("ai-settings-ai").value = "";
     setText("ai-settings-status", "");
     setText("ai-settings-pending", "");
     updateAiSettingsLabels();
@@ -206,6 +199,8 @@ function renderAiSettings({ preserveBank = false } = {}) {
   input.placeholder = item.has_profile
     ? t("ai_settings.bank_placeholder_keep", "Current memory bank ID")
     : t("ai_settings.bank_placeholder_new", "Leave blank to generate a UUIDv7");
+  $("ai-settings-user").value = item.user_nickname || "";
+  $("ai-settings-ai").value = item.llm_nickname || "";
   appendSummaryRow(container, "ai_settings.name", "Robot name", robotName(item));
   appendSummaryRow(container, "ai_settings.platform", "Platform", platformShort(item));
   appendSummaryRow(container, "ai_settings.status", "Status", statusText);
@@ -310,7 +305,6 @@ export {
   closeSettings,
   openSettings,
   renderAiSettings,
-  selectProfileContext,
   setSettingsTab,
   showAiSettingsError,
   showSettingsError,

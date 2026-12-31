@@ -19,6 +19,7 @@ def make_raw(
     text: str = "今天有点累",
     flushed: int = FLUSHED_PENDING,
     persona_id: str = "",
+    bank_id: str = "",
 ) -> RawMessage:
     """造一条可插入的记录。content_hash 必须唯一，否则会撞唯一索引。"""
     return RawMessage(
@@ -31,6 +32,7 @@ def make_raw(
         message_sent_time="2026-11-10T10:30:00+08:00",
         content_hash=f"hash-{text}",
         flushed=flushed,
+        bank_id=bank_id,
     )
 
 
@@ -160,6 +162,16 @@ class TestConsoleQueries:
         assert sql.count_messages(persona_id="fish") == 2
         assert sql.count_messages(persona_id="cat", status=FLUSHED_PENDING) == 1
         assert sql.count_messages() == 4
+
+    def test_recent_messages_filter_by_bank(self, sql) -> None:
+        sql.insert_raw(make_raw(text="旧库", bank_id="legacy-bank"))
+        sql.insert_raw(make_raw(text="新库", bank_id="new-bank"))
+
+        legacy = sql.list_recent_messages(bank_id="legacy-bank")
+
+        assert [row.raw_message for row in legacy] == ["旧库"]
+        assert sql.count_messages(bank_id="legacy-bank") == 1
+        assert sql.count_messages(bank_id="new-bank") == 1
 
     def test_operation_counts_include_pending_and_failed(self, sql) -> None:
         first = sql.insert_raw(make_raw(text="一批"))

@@ -93,6 +93,7 @@ class RecordingClient:
 
     def __init__(self) -> None:
         self.retain_calls: list[tuple[str, str]] = []
+        self.retain_items: list[tuple[str, list[dict]]] = []
         self.status_calls: list[tuple[str, str]] = []
         self._bank_by_operation: dict[str, str] = {}
 
@@ -106,6 +107,7 @@ class RecordingClient:
         **_: object,
     ) -> RetainResult:
         self.retain_calls.append((bank_id, operation_id or ""))
+        self.retain_items.append((bank_id, list(items)))
         assert operation_id
         self._bank_by_operation[operation_id] = bank_id
         return RetainResult(
@@ -189,7 +191,24 @@ def test_scope_from_event_reads_platform_and_bot_identity() -> None:
 
     assert scope.platform_id == "qq-instance"
     assert scope.platform_name == "qq_official"
-    assert scope.bot_id == "bot-1"
+    assert scope.bot_id == "qq-instance"
+
+
+def test_qq_official_scope_uses_only_the_platform_instance_identity() -> None:
+    private = build_ai_scope("qq-1", "qq_official", "qq-1")
+    group = build_ai_scope("qq-1", "qq_official", "mention-id")
+    webhook = build_ai_scope("qq-1", "qq_official_webhook", "qq_official")
+
+    assert private.bot_id == "qq-1"
+    assert group == private
+    assert webhook.bot_id == "qq-1"
+    assert webhook.ai_id == private.ai_id
+
+
+def test_onebot_scope_keeps_the_connected_account_id() -> None:
+    scope = build_ai_scope("onebot-1", "aiocqhttp", "999")
+
+    assert scope.bot_id == "999"
 
 
 async def test_registry_reuses_profile_for_same_ai(sql) -> None:
@@ -254,6 +273,21 @@ def test_explicit_profile_creation_is_confirmed(sql) -> None:
     assert sql.list_sync_bank_ids() == [profile.bank_id]
 
 
+def test_bank_update_preserves_nicknames_when_not_provided(sql) -> None:
+    profile = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a")
+    sql.update_ai_bank(
+        profile.ai_id,
+        profile.bank_id,
+        user_nickname="甲主人",
+        llm_nickname="甲助手",
+    )
+
+    updated = sql.update_ai_bank(profile.ai_id, profile.bank_id)
+
+    assert updated.user_nickname == "甲主人"
+    assert updated.llm_nickname == "甲助手"
+
+
 def test_update_to_bank_with_same_message_drops_duplicate_pending(sql) -> None:
     profile = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a")
     sql.insert_many(
@@ -268,6 +302,18 @@ def test_update_to_bank_with_same_message_drops_duplicate_pending(sql) -> None:
     assert updated.bank_confirmed is True
     rows = sql.list_recent_messages(limit=10)
     assert [(row.bank_id, row.ai_id) for row in rows] == [(DEFAULT_BANK_ID, "")]
+
+
+def test_legacy_bank_can_only_be_inherited_by_one_robot(sql) -> None:
+    first = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a")
+    second = sql.ensure_ai_profile("ai-b", "qq-2", "QQ", "bot-b")
+
+    inherited = sql.update_ai_bank(first.ai_id, DEFAULT_BANK_ID)
+
+    assert inherited.bank_id == DEFAULT_BANK_ID
+    with pytest.raises(ValueError, match="其他 AI"):
+        sql.update_ai_bank(second.ai_id, DEFAULT_BANK_ID)
+    assert sql.update_ai_bank(first.ai_id, DEFAULT_BANK_ID).bank_id == DEFAULT_BANK_ID
 
 
 def test_same_text_in_different_banks_is_not_deduplicated(sql) -> None:
@@ -377,6 +423,51 @@ async def test_multi_bank_sync_routes_records_and_reconciles_each_bank(
     assert {bank for bank, _ in client.status_calls} == expected_banks
     assert not sql.list_unflushed(limit=10)
     assert sql.count_by_flushed() == {FLUSHED_DONE: 3}
+
+
+async def test_multi_bank_sync_uses_each_robots_nicknames(sql, log) -> None:
+    first = sql.ensure_ai_profile("ai-a", "qq-1", "QQ", "bot-a")
+    second = sql.ensure_ai_profile("ai-b", "qq-2", "QQ", "bot-b")
+    sql.update_ai_bank(
+        first.ai_id,
+        first.bank_id,
+        user_nickname="甲主人",
+        llm_nickname="甲助手",
+    )
+    sql.update_ai_bank(
+        second.ai_id,
+        second.bank_id,
+        user_nickname="乙主人",
+        llm_nickname="乙助手",
+    )
+    sql.insert_many(
+        [
+            make_raw("甲问", bank_id=first.bank_id, ai_id=first.ai_id, role="user"),
+            make_raw("甲答", bank_id=first.bank_id, ai_id=first.ai_id, role="llm"),
+            make_raw("乙问", bank_id=second.bank_id, ai_id=second.ai_id, role="user"),
+            make_raw("乙答", bank_id=second.bank_id, ai_id=second.ai_id, role="llm"),
+        ]
+    )
+    client = RecordingClient()
+    sync = MultiBankSync(
+        sql,
+        client,
+        primary_bank_id=DEFAULT_BANK_ID,
+        max_chars=5000,
+        log=log,
+    )
+
+    outcome = await sync.run(limit=100)
+
+    assert outcome.ok
+    contents = {
+        bank: "\n".join(item["content"] for item in items)
+        for bank, items in client.retain_items
+    }
+    assert "甲主人 (" in contents[first.bank_id]
+    assert "甲助手 (" in contents[first.bank_id]
+    assert "乙主人 (" in contents[second.bank_id]
+    assert "乙助手 (" in contents[second.bank_id]
 
 
 async def test_bank_switch_between_read_and_claim_keeps_record_in_new_bank(
