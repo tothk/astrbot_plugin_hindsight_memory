@@ -485,14 +485,16 @@ except HindsightBankNotFoundError:              # 404 单独成一个异常类�
 | 本地 `rawmessage` | Hindsight |
 |---|---|
 | `raw_message` | `content` 里每行的正文部分（换行被压平成空格） |
-| `sender_name`（为空时退回 `sender_id`，配置项可再覆盖一层） | 每行的说话人前缀（`Name` 位置）。**必须用昵称**：传 `10001` 这类数字串时，Hindsight 抽出的实体名会退化成 `user`，人格化事实（「她喜欢看海」）就建立不起来。名称里的换行要折叠、冒号要去掉，否则能被伪造成多一行对话 |
-| `role` | 只用于决定取哪个称呼（`user` → 用户昵称，`llm` → bot 人格名），不进正文 |
+| `sender_name`（为空时退回 `sender_id`，再按所属机器人的档案昵称覆盖） | 每行的说话人前缀（`Name` 位置）。**必须用昵称**：传 `10001` 这类数字串时，Hindsight 抽出的实体名会退化成 `user`，人格化事实（「她喜欢看海」）就建立不起来。名称里的换行要折叠、冒号要去掉，否则能被伪造成多一行对话 |
+| `role` | 只用于决定取哪个称呼（`user` → 该机器人的用户称呼，`llm` → 该机器人的 AI 称呼；未配置时回退到记录里的昵称），不进正文 |
 | `message_sent_time` | 每行括号内的时间。**不是** item 的 `timestamp` |
 | `document_id` | 原样作为 `document_id`（本项目格式 `日期:umo`） |
 | `record_date` | 派生出 item 的 `timestamp`：`{record_date}T00:00:00{时区}`。用 `record_date` 而不是 `message_sent_time[:10]`，因为前者写入时已按本机时区算好、与 `document_id` 同源 |
-| `ai_id` | 机器人账号的稳定身份，由平台实例 ID 与机器人账号 ID 生成；人格不参与 |
+| `ai_id` | 机器人账号的稳定身份，由平台实例 ID 与机器人账号 ID 生成；人格不参与。QQ 官方平台直接以平台实例 ID 作为机器人标识，不受消息级 `self_id` 影响 |
 | `platform_id` / `bot_id` | 机器人账号的来源信息，用于归属；展示用的平台名称保存在 `aiprofile.platform_name` |
 | `bank_id` | 投递、对账与召回使用的 Hindsight 记忆库；旧记录的 AI 身份为空，继续使用升级前的共享库 |
+
+用户与 AI 称呼按机器人保存：`aiprofile.user_nickname` 覆盖该机器人记录中 `role=user` 的说话人，`aiprofile.llm_nickname` 覆盖其余记录；留空则沿用记录里的 `sender_name`。旧版全局 `user_nickname` / `llm_nickname` 仅用于升级迁移和无主旧记录兜底。
 
 ### 8.7 记忆事实为什么是英文的，怎么改成中文
 
